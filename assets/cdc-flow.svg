@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 300" width="1040" height="300" role="img" aria-labelledby="cdc-title cdc-desc">
+  <title id="cdc-title">Change data capture pipeline</title>
+  <desc id="cdc-desc">The source database writes every change to its transaction log. A CDC connector reads the log and publishes change events to a stream or files. The lakehouse lands them raw in bronze, then builds a mirror table and a Type 2 history dimension from them.</desc>
+  <defs>
+    <marker id="cdc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#C9731E"/></marker>
+  </defs>
+  <rect width="1040" height="300" rx="18" fill="#F3F6F8"/>
+  <g fill="none" stroke="#C9731E" stroke-width="2" marker-end="url(#cdc-arrow)">
+    <path d="M166 150 H190"/>
+    <path d="M334 150 H358"/>
+    <path d="M502 150 H526"/>
+    <path d="M670 150 H694"/>
+    <path d="M838 140 C 852 140, 852 86, 872 86"/>
+    <path d="M838 160 C 852 160, 852 214, 872 214"/>
+  </g>
+  <g font-family="'Atkinson Hyperlegible Next','Segoe UI',system-ui,sans-serif" font-size="13" fill="#14213D">
+    <rect x="22" y="96" width="144" height="108" rx="10" fill="#FFFFFF" stroke="#9AA8B6" stroke-width="1.5"/>
+    <text x="36" y="124" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">Source DB</text>
+    <text x="36" y="148">customers table</text>
+    <text x="36" y="168" fill="#5B6B7F">INSERT, UPDATE,</text>
+    <text x="36" y="186" fill="#5B6B7F">DELETE</text>
+
+    <rect x="190" y="96" width="144" height="108" rx="10" fill="#FFFFFF" stroke="#9AA8B6" stroke-width="1.5"/>
+    <text x="204" y="124" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">Transaction log</text>
+    <text x="204" y="148">every commit,</text>
+    <text x="204" y="166">in order (lsn)</text>
+    <text x="204" y="186" fill="#5B6B7F">WAL, binlog, redo</text>
+
+    <rect x="358" y="96" width="144" height="108" rx="10" fill="#FBEBD9" stroke="#C9731E" stroke-width="1.5"/>
+    <text x="372" y="124" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">CDC connector</text>
+    <text x="372" y="148">reads the log,</text>
+    <text x="372" y="166">emits events</text>
+    <text x="372" y="186" fill="#5B6B7F">Debezium, DMS</text>
+
+    <rect x="526" y="96" width="144" height="108" rx="10" fill="#FFFFFF" stroke="#9AA8B6" stroke-width="1.5"/>
+    <text x="540" y="124" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">Stream / files</text>
+    <text x="540" y="148">op, before, after,</text>
+    <text x="540" y="166">ts, lsn</text>
+    <text x="540" y="186" fill="#5B6B7F">Kafka, S3 JSON</text>
+
+    <rect x="694" y="96" width="144" height="108" rx="10" fill="#FFFFFF" stroke="#9AA8B6" stroke-width="1.5"/>
+    <text x="708" y="124" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">Bronze</text>
+    <text x="708" y="148">raw events,</text>
+    <text x="708" y="166">append only</text>
+    <text x="708" y="186" fill="#5B6B7F">replayable</text>
+
+    <rect x="872" y="36" width="148" height="100" rx="10" fill="#E3ECFA" stroke="#2563C9" stroke-width="1.5"/>
+    <text x="886" y="64" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">Silver mirror</text>
+    <text x="886" y="88">latest row per key</text>
+    <text x="886" y="108" fill="#5B6B7F">apply_cdc</text>
+    <text x="886" y="126" fill="#5B6B7F">Type 1 + deletes</text>
+
+    <rect x="872" y="164" width="148" height="100" rx="10" fill="#DDF2EA" stroke="#0E8A6A" stroke-width="1.5"/>
+    <text x="886" y="192" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">Gold history</text>
+    <text x="886" y="216">every version</text>
+    <text x="886" y="236" fill="#5B6B7F">cdc_to_scd2</text>
+    <text x="886" y="254" fill="#5B6B7F">Type 2</text>
+
+    <text x="22" y="48" font-size="14" fill="#5B6B7F">Capture once at the source, then build any SCD type you need downstream.</text>
+    <text x="22" y="262" font-size="13" fill="#5B6B7F">Order by lsn, not by arrival time. Expect duplicates: delivery is usually at-least-once.</text>
+  </g>
+</svg>

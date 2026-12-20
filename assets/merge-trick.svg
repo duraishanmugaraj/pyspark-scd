@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 330" width="780" height="330" role="img" aria-labelledby="mt-title mt-desc">
+  <title id="mt-title">The Type 2 MERGE trick</title>
+  <desc id="mt-desc">Changed rows are staged twice. The copy with a real merge_key matches the current version and closes it. The copy with a NULL merge_key can never match, so it is inserted as the new version.</desc>
+  <rect width="780" height="330" rx="18" fill="#F3F6F8"/>
+  <g font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700" fill="#14213D">
+    <text x="28" y="40">scd2_staged</text>
+    <text x="440" y="40">what MERGE does with it</text>
+  </g>
+  <g font-family="'Atkinson Hyperlegible Mono',ui-monospace,Menlo,monospace" font-size="12.5" fill="#14213D">
+    <rect x="28" y="54" width="380" height="210" rx="8" fill="#FFFFFF" stroke="#C9D3DD"/>
+    <rect x="28" y="54" width="380" height="30" rx="8" fill="#E7ECF1"/>
+    <rect x="28" y="74" width="380" height="10" fill="#E7ECF1"/>
+    <text x="38" y="74" fill="#C9731E">merge_key</text><text x="134" y="74">customer_id</text><text x="236" y="74">city</text><text x="330" y="74">segment</text>
+    <g>
+      <text x="38" y="106">101</text><text x="134" y="106">101</text><text x="236" y="106">Bengaluru</text><text x="330" y="106">Silver</text>
+      <rect x="30" y="118" width="376" height="26" fill="#DDF2EA"/>
+      <text x="38" y="136" fill="#0E8A6A" font-weight="700">NULL</text><text x="134" y="136">101</text><text x="236" y="136">Bengaluru</text><text x="330" y="136">Silver</text>
+      <text x="38" y="166">102</text><text x="134" y="166">102</text><text x="236" y="166">Mumbai</text><text x="330" y="166">Platinum</text>
+      <rect x="30" y="178" width="376" height="26" fill="#DDF2EA"/>
+      <text x="38" y="196" fill="#0E8A6A" font-weight="700">NULL</text><text x="134" y="196">102</text><text x="236" y="196">Mumbai</text><text x="330" y="196">Platinum</text>
+      <text x="38" y="226">103</text><text x="134" y="226">103</text><text x="236" y="226">Delhi</text><text x="330" y="226">Silver</text>
+      <text x="38" y="256">104</text><text x="134" y="256">104</text><text x="236" y="256">Pune</text><text x="330" y="256">Bronze</text>
+    </g>
+  </g>
+  <g stroke="#C9D3DD" stroke-width="1.5"><path d="M414 101 H432"/><path d="M414 131 H432"/><path d="M414 161 H432"/><path d="M414 191 H432"/><path d="M414 221 H432"/><path d="M414 251 H432"/></g>
+  <g font-family="'Atkinson Hyperlegible Next','Segoe UI',system-ui,sans-serif" font-size="13.5" fill="#14213D">
+    <text x="440" y="106">matched, changed: close sk 1 (valid_to = 1 Feb)</text>
+    <text x="440" y="136" fill="#0E8A6A" font-weight="700">not matched: insert new Bengaluru version</text>
+    <text x="440" y="166">matched, changed: close sk 2</text>
+    <text x="440" y="196" fill="#0E8A6A" font-weight="700">not matched: insert new Platinum version</text>
+    <text x="440" y="226" fill="#5B6B7F">matched, same values: nothing happens</text>
+    <text x="440" y="256" fill="#0E8A6A" font-weight="700">not matched: insert, Kabir is new</text>
+    <text x="28" y="298" fill="#5B6B7F">Changed rows appear twice. NULL never equals anything, so that copy always falls into WHEN NOT MATCHED.</text>
+    <text x="28" y="318" fill="#5B6B7F">One atomic MERGE closes the old row and opens the new one.</text>
+  </g>
+</svg>

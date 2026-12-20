@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 460" width="1200" height="460" role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">pyspark-scd: how each SCD type remembers Asha's city</title>
+  <desc id="hero-desc">Asha lived in Chennai, moved to Bengaluru on 1 Feb and to Hyderabad on 15 Mar. Type 0 still says Chennai. Type 1 says Hyderabad for all time. Type 2 keeps three rows. Type 3 keeps Hyderabad and the previous city, Bengaluru.</desc>
+  <rect x="0" y="0" width="1200" height="460" rx="22" fill="#F3F6F8"/>
+  <g font-family="'Bricolage Grotesque','Avenir Next','Segoe UI',system-ui,sans-serif" fill="#14213D">
+    <text x="56" y="118" font-size="60" font-weight="700" letter-spacing="-1.5">pyspark-scd</text>
+  </g>
+  <g font-family="'Atkinson Hyperlegible Next','Segoe UI',system-ui,sans-serif" fill="#14213D">
+    <text x="58" y="166" font-size="21">Slowly changing dimensions 0 to 3</text>
+    <text x="58" y="194" font-size="21">and change data capture,</text>
+    <text x="58" y="222" font-size="21">in PySpark and SQL.</text>
+    <text x="58" y="300" font-size="15" fill="#5B6B7F">Asha's city, as each type remembers it.</text>
+    <text x="58" y="324" font-size="15" fill="#5B6B7F">She moved on 1 Feb and again on 15 Mar.</text>
+    <text x="58" y="370" font-size="15" fill="#5B6B7F">Same data. Four different answers to</text>
+    <text x="58" y="394" font-size="15" fill="#5B6B7F">"where was Asha in January?"</text>
+  </g>
+
+  <!-- time axis -->
+  <g font-family="'Atkinson Hyperlegible Next','Segoe UI',system-ui,sans-serif" font-size="13" fill="#5B6B7F">
+    <line x1="660" y1="84" x2="1150" y2="84" stroke="#C9D3DD"/>
+    <line x1="660" y1="78" x2="660" y2="390" stroke="#C9D3DD" stroke-dasharray="2 4"/>
+    <line x1="830" y1="78" x2="830" y2="390" stroke="#C9D3DD" stroke-dasharray="2 4"/>
+    <line x1="1010" y1="78" x2="1010" y2="390" stroke="#C9D3DD" stroke-dasharray="2 4"/>
+    <text x="662" y="70">1 Jan</text>
+    <text x="832" y="70">1 Feb</text>
+    <text x="1012" y="70">15 Mar</text>
+  </g>
+
+  <g font-family="'Atkinson Hyperlegible Next','Segoe UI',system-ui,sans-serif" font-size="15">
+    <!-- type 0 -->
+    <text x="532" y="134" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="30" font-weight="700" fill="#64748B">0</text>
+    <text x="558" y="132" fill="#14213D" font-size="14">Keep</text>
+    <rect x="660" y="108" width="490" height="40" rx="8" fill="#E7ECF1" stroke="#64748B"/>
+    <text x="676" y="133" fill="#14213D">Chennai</text>
+    <text x="1134" y="133" fill="#5B6B7F" font-size="13" text-anchor="end">never changes</text>
+
+    <!-- type 1 -->
+    <text x="532" y="206" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="30" font-weight="700" fill="#2563C9">1</text>
+    <text x="558" y="204" fill="#14213D" font-size="14">Overwrite</text>
+    <rect x="660" y="180" width="490" height="40" rx="8" fill="#E3ECFA" stroke="#2563C9"/>
+    <text x="676" y="205" fill="#14213D">Hyderabad</text>
+    <text x="1134" y="205" fill="#5B6B7F" font-size="13" text-anchor="end">the past is rewritten</text>
+
+    <!-- type 2 -->
+    <text x="532" y="278" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="30" font-weight="700" fill="#0E8A6A">2</text>
+    <text x="558" y="276" fill="#14213D" font-size="14">Add row</text>
+    <rect x="660" y="252" width="166" height="40" rx="8" fill="#DDF2EA" stroke="#0E8A6A"/>
+    <rect x="834" y="252" width="172" height="40" rx="8" fill="#DDF2EA" stroke="#0E8A6A"/>
+    <rect x="1014" y="252" width="136" height="40" rx="8" fill="#0E8A6A"/>
+    <text x="676" y="277" fill="#14213D">Chennai</text>
+    <text x="850" y="277" fill="#14213D">Bengaluru</text>
+    <text x="1030" y="277" fill="#FFFFFF">Hyderabad</text>
+
+    <!-- type 3 -->
+    <text x="532" y="350" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="30" font-weight="700" fill="#8B46C1">3</text>
+    <text x="558" y="348" fill="#14213D" font-size="14">Add column</text>
+    <rect x="660" y="324" width="490" height="40" rx="8" fill="#EFE4F8" stroke="#8B46C1"/>
+    <text x="676" y="349" fill="#14213D">Hyderabad</text>
+    <text x="1134" y="349" fill="#5B6B7F" font-size="13" text-anchor="end">previous_city = Bengaluru</text>
+    <text x="660" y="396" fill="#5B6B7F" font-size="13">Chennai is gone: Type 3 holds one step back.</text>
+  </g>
+</svg>

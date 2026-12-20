@@ -1,0 +1,2107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slowly changing dimensions and CDC, explained with PySpark and SQL</title>
+<meta name="description" content="SCD Type 0, 1, 2, 3 and change data capture, with diagrams and the smallest working PySpark and Spark SQL code.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,500..800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #F3F6F8;
+  --panel: #FFFFFF;
+  --ink: #14213D;
+  --muted: #5B6B7F;
+  --line: #D5DDE5;
+  --line-soft: #E8EDF2;
+  --t0: #64748B; --t0b: #E7ECF1;
+  --t1: #2563C9; --t1b: #E3ECFA;
+  --t2: #0E8A6A; --t2b: #DDF2EA;
+  --t3: #8B46C1; --t3b: #EFE4F8;
+  --cdc: #C9731E; --cdcb: #FBEBD9;
+  --display: 'Bricolage Grotesque', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --text: 'Atkinson Hyperlegible Next', 'Atkinson Hyperlegible', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'Atkinson Hyperlegible Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --c: var(--ink); --cb: var(--line-soft);
+}
+[data-t="0"] { --c: var(--t0); --cb: var(--t0b); }
+[data-t="1"] { --c: var(--t1); --cb: var(--t1b); }
+[data-t="2"] { --c: var(--t2); --cb: var(--t2b); }
+[data-t="3"] { --c: var(--t3); --cb: var(--t3b); }
+[data-t="cdc"] { --c: var(--cdc); --cb: var(--cdcb); }
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font: 15px/1.55 var(--text);
+  display: grid; grid-template-columns: 224px minmax(0, 1fr); grid-template-rows: 58px minmax(0, 1fr);
+  grid-template-areas: "bar bar" "rail main";
+}
+h1, h2, h3 { font-family: var(--display); font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+p { margin: 0 0 .7em; }
+a { color: inherit; }
+code, kbd { font-family: var(--mono); font-size: .9em; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+button { font: inherit; color: inherit; }
+
+/* top bar */
+.bar { grid-area: bar; display: flex; align-items: center; gap: 18px; padding: 0 22px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.brand { font-family: var(--display); font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
+.brand-sub { color: var(--muted); font-size: 14px; }
+.bar .spacer { flex: 1; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: var(--paper); }
+.seg button { border: 0; background: none; padding: 5px 14px; border-radius: 999px; cursor: pointer; font-size: 14px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.seg-label { font-size: 13px; color: var(--muted); }
+.gh { font-size: 14px; color: var(--muted); text-decoration: none; border-bottom: 1px solid var(--line); }
+.gh:hover { color: var(--ink); }
+
+/* rail */
+.rail { grid-area: rail; padding: 16px 12px; border-right: 1px solid var(--line); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.rail .group { font-size: 12.5px; color: var(--muted); margin: 14px 10px 4px; }
+.rail .group:first-child { margin-top: 0; }
+.tab {
+  display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 4px;
+  width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 10px; cursor: pointer;
+}
+.tab .g { font-family: var(--display); font-size: 26px; font-weight: 800; line-height: 1; color: var(--c); }
+.tab .g svg { width: 24px; height: 24px; display: block; }
+.tab .n { font-weight: 700; font-size: 14.5px; line-height: 1.2; }
+.tab .h { display: block; font-weight: 400; font-size: 12.5px; color: var(--muted); }
+.tab:hover { background: var(--line-soft); }
+.tab[aria-selected="true"] { background: var(--panel); box-shadow: inset 3px 0 0 var(--c), 0 0 0 1px var(--line); }
+
+/* main */
+main { grid-area: main; overflow: auto; }
+.panel { padding: 22px 34px 28px; max-width: 1320px; }
+.panel[hidden], .sub[hidden] { display: none; }
+.phead { display: flex; align-items: flex-end; gap: 22px; margin-bottom: 14px; }
+.numeral { font-family: var(--display); font-size: 92px; line-height: .8; font-weight: 800; color: var(--c); letter-spacing: -0.04em; }
+.numeral svg { width: 70px; height: 70px; display: block; }
+.phead h2 { font-size: 30px; line-height: 1.1; }
+.phead .rule { font-size: 16.5px; margin: 6px 0 0; max-width: 62ch; }
+.meters { margin-left: auto; display: flex; gap: 22px; font-size: 13px; color: var(--muted); }
+.meters > div { max-width: 210px; }
+.meters b { display: block; color: var(--ink); font-size: 14px; white-space: nowrap; }
+.meter { display: inline-flex; gap: 3px; margin-top: 4px; }
+.meter i { width: 14px; height: 8px; border-radius: 2px; background: var(--line); }
+.meter i.on { background: var(--c); }
+
+.subtabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); margin-bottom: 18px; overflow-x: auto; }
+.subtabs button { border: 0; background: none; padding: 8px 12px 9px; cursor: pointer; font-family: var(--display); font-weight: 600; font-size: 15.5px; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.subtabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--c); }
+.subtabs button:hover { color: var(--ink); }
+
+.cols { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 30px; align-items: start; }
+.cols.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.cols.wide-left { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+.cols.capture { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.tbl-scroll { overflow-x: auto; }
+.prose { max-width: 64ch; }
+.prose h3, .h3 { font-size: 18px; margin: 0 0 8px; }
+.prose ul, .prose ol { padding-left: 1.2em; margin: 0 0 .8em; }
+.prose li { margin-bottom: .35em; }
+.muted { color: var(--muted); }
+.small { font-size: 13.5px; }
+.lede { font-size: 17px; }
+.kicker { font-size: 13.5px; color: var(--muted); margin-bottom: 6px; }
+
+/* tables */
+.tbl { border-collapse: separate; border-spacing: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.tbl th { text-align: left; font-weight: 700; font-size: 12.5px; color: var(--muted); padding: 6px 10px; background: var(--paper); border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl th:first-child { border-top-left-radius: 8px; } .tbl th:last-child { border-top-right-radius: 8px; }
+.tbl td { padding: 5px 10px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+.tbl tr:last-child td { border-bottom: 0; }
+.tbl .sk { color: var(--cdc); font-weight: 700; }
+.tbl tr.add td { background: var(--cb); }
+.tbl tr.old td { color: var(--muted); }
+.tbl td.chg { background: var(--cb); font-weight: 700; box-shadow: inset 0 -2px 0 var(--c); }
+.tbl td.ign { color: var(--muted); text-decoration: line-through; }
+.tbl td.null { color: #9AA8B6; font-style: italic; }
+.tbl.wide { width: 100%; }
+.tbl.wide td { white-space: normal; vertical-align: top; }
+.tbl.wide td:first-child { white-space: nowrap; }
+.cap { font-size: 13.5px; font-weight: 700; margin: 0 0 6px; }
+.cap span { font-weight: 400; color: var(--muted); }
+.flow { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.flow .arrow { align-self: center; color: var(--muted); font-size: 20px; padding-top: 18px; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 10px; }
+.legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; background: var(--cb); box-shadow: inset 0 -2px 0 var(--c); }
+.legend span.l-ign::before { background: none; box-shadow: none; border: 1px solid var(--line); }
+.legend span.l-old::before { background: var(--panel); box-shadow: none; border: 1px solid var(--line); }
+
+/* notes, chips */
+.note { border-left: 3px solid var(--c); padding: 8px 14px; background: var(--panel); border-radius: 0 8px 8px 0; margin: 12px 0; font-size: 14.5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.chip { font-size: 13px; padding: 3px 10px; border-radius: 999px; background: var(--cb); color: var(--ink); }
+.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; }
+.steps li { counter-increment: s; position: relative; padding-left: 34px; margin-bottom: 12px; }
+.steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%; background: var(--c); color: #fff; font: 700 13px/24px var(--display); text-align: center; }
+
+/* code */
+.codebox { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.codebox .file { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line-soft); font-size: 13px; color: var(--muted); }
+.copy { border: 1px solid var(--line); background: var(--paper); border-radius: 6px; padding: 2px 10px; font-size: 12.5px; cursor: pointer; }
+.copy:hover { border-color: var(--ink); }
+pre { margin: 0; padding: 12px 14px; overflow: auto; max-height: calc(100vh - 300px); font: 12.5px/1.6 var(--mono); tab-size: 4; }
+pre.short { max-height: none; }
+.kw { color: #33478C; font-weight: 700; }
+.str { color: #A3521A; }
+.com { color: #6B7A8C; font-style: italic; }
+.num { color: #1F6E8C; }
+.fn { color: #0F5E80; }
+body[data-code="py"] .only-sql, body[data-code="sql"] .only-py { display: none !important; }
+
+/* diagrams */
+.fig svg { width: 100%; height: auto; display: block; max-height: calc(100vh - 290px); }
+.fig.tight svg { max-height: 360px; }
+
+/* watch-out list */
+.gotchas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 34px; }
+.gotcha { padding: 10px 0 10px; border-top: 1px solid var(--line); font-size: 14.5px; }
+.gotcha b { display: block; font-family: var(--display); font-size: 16px; margin-bottom: 2px; }
+.gotcha p { margin: 0; }
+
+details.q { border-top: 1px solid var(--line); padding: 9px 0; }
+details.q summary { cursor: pointer; font-weight: 700; }
+details.q p { margin: 6px 0 0; }
+
+/* the lab */
+.lab-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 30px; align-items: end; margin-bottom: 16px; }
+.lab-top h1 { font-size: 38px; line-height: 1.05; letter-spacing: -0.025em; max-width: 20ch; }
+.lab-top p { max-width: 62ch; margin-top: 10px; }
+.stepper { display: flex; gap: 0; position: relative; }
+.stepper::before { content: ""; position: absolute; left: 22px; right: 22px; top: 21px; height: 2px; background: var(--line); }
+.stepper button { position: relative; border: 0; background: none; cursor: pointer; text-align: left; padding: 0 18px 0 0; width: 168px; }
+.stepper .dot { display: block; width: 44px; height: 44px; border-radius: 50%; background: var(--panel); border: 2px solid var(--line); font: 800 14px/40px var(--display); text-align: center; color: var(--muted); }
+.stepper .d { display: block; font-family: var(--display); font-weight: 700; font-size: 16px; margin-top: 6px; }
+.stepper .w { display: block; font-size: 13px; color: var(--muted); line-height: 1.35; }
+.stepper button[aria-pressed="true"] .dot { background: var(--ink); color: #fff; border-color: var(--ink); }
+.stepper button.past .dot { border-color: var(--ink); color: var(--ink); }
+.lanes { display: grid; gap: 10px; }
+.lane { display: grid; grid-template-columns: 170px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 6px 12px 12px 6px; padding: 10px 16px; min-height: 96px; }
+.lane .who { display: flex; align-items: center; gap: 10px; }
+.lane .who .g { font-family: var(--display); font-weight: 800; font-size: 44px; line-height: 1; color: var(--c); }
+.lane .who b { display: block; font-family: var(--display); font-size: 16px; line-height: 1.15; }
+.lane .who span { font-size: 12.5px; color: var(--muted); }
+.lane .tbl { font-size: 12.5px; }
+.lane .tbl td, .lane .tbl th { padding: 3px 8px; }
+.rev { font-size: 13px; }
+.rev .r { display: grid; grid-template-columns: 78px 1fr 58px; align-items: center; gap: 8px; margin: 3px 0; }
+.rev .rb { height: 10px; border-radius: 3px; background: var(--c); transition: width .35s ease; }
+.rev .amt { text-align: right; font-variant-numeric: tabular-nums; }
+.rev .none { color: var(--muted); font-style: italic; }
+.verdict { font-size: 14px; }
+.verdict.bad { color: #9C2F2F; }
+.lab-foot { margin-top: 12px; font-size: 13.5px; color: var(--muted); }
+.lane .hdr { font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+@keyframes flash { from { background: var(--c); color: #fff; } to { background: var(--cb); } }
+.flash { animation: flash .9s ease-out; }
+
+.split2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.mt { margin-top: 14px; }
+.json .k { color: #33478C; }
+
+@media (prefers-reduced-motion: reduce) {
+  .flash { animation: none; }
+  .rev .rb { transition: none; }
+}
+@media (max-width: 1100px) {
+  .lane { grid-template-columns: 140px minmax(0, 1fr); }
+  .lane .rev, .lane .verdict { grid-column: 2; }
+  .meters { display: none; }
+}
+@media (max-width: 860px) {
+  body { display: block; height: auto; }
+  .bar { position: sticky; top: 0; z-index: 2; flex-wrap: wrap; padding: 8px 14px; gap: 8px 14px; }
+  .brand-sub, .seg-label { display: none; }
+  .rail { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px; position: sticky; top: 52px; background: var(--paper); z-index: 2; }
+  .rail .group { display: none; }
+  .tab { grid-template-columns: auto auto; white-space: nowrap; width: auto; }
+  .tab .h { display: none; }
+  main { overflow: visible; }
+  .panel { padding: 18px 16px 40px; }
+  .cols, .cols.even, .cols.wide-left, .cols.capture, .gotchas, .split2, .lab-top { grid-template-columns: minmax(0, 1fr); }
+  .numeral { font-size: 64px; }
+  .phead h2 { font-size: 24px; }
+  .lab-top h1 { font-size: 30px; }
+  .stepper button { width: 33%; }
+  .lane { grid-template-columns: minmax(0, 1fr); }
+  .lane .rev, .lane .verdict { grid-column: auto; }
+  .panel { scroll-margin-top: 110px; }
+  .flow > .arrow { display: none; }
+  .tbl-scroll { overflow-x: auto; }
+  pre, .fig svg { max-height: none; }
+}
+</style>
+</head>
+<body data-code="py">
+
+<header class="bar">
+  <span class="brand">pyspark-scd</span>
+  <span class="brand-sub">Slowly changing dimensions and change data capture</span>
+  <span class="spacer"></span>
+  <span class="seg-label" id="code-label">Show code in</span>
+  <div class="seg" role="group" aria-labelledby="code-label">
+    <button type="button" data-code="py" aria-pressed="true">PySpark</button>
+    <button type="button" data-code="sql" aria-pressed="false">SQL</button>
+  </div>
+  <a class="gh" href="https://github.com/duraishanmugaraj/pyspark-scd">GitHub repo</a>
+</header>
+
+<nav class="rail" role="tablist" aria-label="Topics" aria-orientation="vertical">
+  <div class="group">Start here</div>
+  <button class="tab" role="tab" id="tab-start" aria-controls="start" data-tab="start">
+    <span class="g" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="4" cy="12" r="2.5"/><circle cx="12" cy="12" r="2.5"/><circle cx="20" cy="12" r="2.5"/><path d="M6.5 12h3M14.5 12h3"/></svg></span>
+    <span class="n">The story<span class="h">Asha moves twice</span></span>
+  </button>
+  <button class="tab" role="tab" id="tab-model" aria-controls="model" data-tab="model">
+    <span class="g" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="6" height="6" rx="1"/><rect x="1.5" y="1.5" width="5" height="5" rx="1"/><rect x="17.5" y="1.5" width="5" height="5" rx="1"/><rect x="1.5" y="17.5" width="5" height="5" rx="1"/><rect x="17.5" y="17.5" width="5" height="5" rx="1"/><path d="M6.5 6.5 9 9M17.5 6.5 15 9M6.5 17.5 9 15M17.5 17.5 15 15"/></svg></span>
+    <span class="n">Facts and dimensions<span class="h">Star schema, keys</span></span>
+  </button>
+  <div class="group">The four types</div>
+  <button class="tab" role="tab" id="tab-type0" aria-controls="type0" data-tab="type0" data-t="0"><span class="g">0</span><span class="n">Keep the original<span class="h">Never changes</span></span></button>
+  <button class="tab" role="tab" id="tab-type1" aria-controls="type1" data-tab="type1" data-t="1"><span class="g">1</span><span class="n">Overwrite<span class="h">Latest value only</span></span></button>
+  <button class="tab" role="tab" id="tab-type2" aria-controls="type2" data-tab="type2" data-t="2"><span class="g">2</span><span class="n">Add a row<span class="h">Full history</span></span></button>
+  <button class="tab" role="tab" id="tab-type3" aria-controls="type3" data-tab="type3" data-t="3"><span class="g">3</span><span class="n">Add a column<span class="h">One step back</span></span></button>
+  <div class="group">Going further</div>
+  <button class="tab" role="tab" id="tab-cdc" aria-controls="cdc" data-tab="cdc" data-t="cdc">
+    <span class="g" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7h14M2 12h18M2 17h10"/><path d="M17 4l3 3-3 3"/></svg></span>
+    <span class="n">Change data capture<span class="h">Read every change</span></span>
+  </button>
+  <button class="tab" role="tab" id="tab-choose" aria-controls="choose" data-tab="choose">
+    <span class="g" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22V12M12 12 5 5M12 12l7-7"/><path d="M5 9V5h4M19 9V5h-4"/></svg></span>
+    <span class="n">Pick a type<span class="h">Compare, decide, quiz</span></span>
+  </button>
+</nav>
+
+<main id="main">
+
+<!-- ============================== START ============================== -->
+<section class="panel" id="start" role="tabpanel" aria-labelledby="tab-start">
+  <div class="lab-top">
+    <div>
+      <h1>When a customer moves, what happens to the past?</h1>
+      <p>Asha lived in Chennai. On 1 Feb she moved to Bengaluru, and on 15 Mar to Hyderabad. She ordered once in each of the first two cities. Step through the months and watch how each type stores her, and which city gets credit for her orders.</p>
+    </div>
+    <div class="stepper" role="group" aria-label="Pick a month">
+      <button type="button" data-step="0"><span class="dot">Jan</span><span class="d">31 Jan</span><span class="w">Lives in Chennai, orders ₹1,200</span></button>
+      <button type="button" data-step="1"><span class="dot">Feb</span><span class="d">28 Feb</span><span class="w">Moved to Bengaluru, orders ₹800</span></button>
+      <button type="button" data-step="2"><span class="dot">Mar</span><span class="d">31 Mar</span><span class="w">Moved to Hyderabad</span></button>
+    </div>
+  </div>
+  <div class="lanes" id="lanes" aria-live="polite"></div>
+  <p class="lab-foot">A dimension describes who did something. When that description changes, each SCD type makes a different promise about the old value. Pick a type on the left to see it built in PySpark and SQL.</p>
+</section>
+
+<!-- ============================== MODEL ============================== -->
+<section class="panel" id="model" role="tabpanel" aria-labelledby="tab-model" hidden>
+  <div class="phead">
+    <div>
+      <h2>Facts and dimensions</h2>
+      <p class="rule">Facts record what happened. Dimensions describe who, what, where and when. Only dimensions change slowly, so SCD is a dimension problem.</p>
+    </div>
+  </div>
+  <div class="subtabs" role="tablist" aria-label="Facts and dimensions">
+    <button role="tab" data-sub="star">Star schema</button>
+    <button role="tab" data-sub="facts">Facts</button>
+    <button role="tab" data-sub="dims">Dimensions</button>
+    <button role="tab" data-sub="keys">Keys</button>
+  </div>
+
+  <div class="sub" data-sub="star">
+    <div class="cols">
+      <div class="prose">
+        <p class="lede">A star schema splits data into two kinds of tables and joins them with keys.</p>
+        <h3>Fact table</h3>
+        <p>One row per business event, at a grain you state up front: "one row per order line". It holds numbers you add up (amount, quantity) and keys that point to dimensions. Facts are mostly append-only. An order placed on 15 Jan stays an order placed on 15 Jan.</p>
+        <h3>Dimension table</h3>
+        <p>One row per thing that gives facts context: a customer, a product, a store, a date. It holds descriptive text you filter and group by. Dimensions are small and wide.</p>
+        <div class="note">The world changes: people move, products get re-categorised, stores move region. The fact doesn't change, but its description does. <b>Slowly changing dimension</b> types are the rules for what to do with the old description.</div>
+        <p class="small muted">It is called a star because the fact sits in the middle and every dimension is one join away. If dimensions are further normalised into sub-tables (city to state to country), it becomes a snowflake.</p>
+      </div>
+      <div class="fig" data-svg="assets/star-schema.svg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 470" width="760" height="470" role="img" aria-labelledby="star-title star-desc">
+  <title id="star-title">Star schema</title>
+  <desc id="star-desc">fact_orders sits in the middle and holds measures and surrogate keys. Four dimensions surround it: dim_customer, dim_date, dim_product and dim_store.</desc>
+  <rect width="760" height="470" rx="18" fill="#F3F6F8"/>
+  <g stroke="#9AA8B6" stroke-width="1.5" fill="none">
+    <path d="M300 214 L214 150"/>
+    <path d="M300 280 L214 340"/>
+    <path d="M460 214 L546 150"/>
+    <path d="M460 280 L546 340"/>
+  </g>
+  <g font-family="'Atkinson Hyperlegible Mono',ui-monospace,Menlo,monospace" font-size="12.5" fill="#14213D">
+    <!-- fact -->
+    <rect x="290" y="150" width="180" height="186" rx="10" fill="#14213D"/>
+    <text x="306" y="176" fill="#FFFFFF" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">fact_orders</text>
+    <g fill="#DCE4EC">
+      <text x="306" y="204">order_id</text>
+      <text x="306" y="224" fill="#F6C98C">date_sk</text>
+      <text x="306" y="244" fill="#F6C98C">customer_sk</text>
+      <text x="306" y="264" fill="#F6C98C">product_sk</text>
+      <text x="306" y="284" fill="#F6C98C">store_sk</text>
+      <text x="306" y="304" fill="#FFFFFF">amount</text>
+      <text x="306" y="324" fill="#FFFFFF">quantity</text>
+    </g>
+
+    <!-- dim_customer -->
+    <rect x="24" y="30" width="196" height="196" rx="10" fill="#FFFFFF" stroke="#0E8A6A" stroke-width="1.5"/>
+    <text x="40" y="56" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">dim_customer</text>
+    <text x="40" y="82" fill="#C9731E">customer_sk</text>
+    <text x="40" y="102" fill="#5B6B7F">customer_id</text>
+    <text x="40" y="122">name</text>
+    <text x="40" y="142">city</text>
+    <text x="40" y="162">segment</text>
+    <text x="40" y="182" fill="#0E8A6A">valid_from, valid_to</text>
+    <text x="40" y="202" fill="#0E8A6A">is_current</text>
+
+    <!-- dim_date -->
+    <rect x="24" y="280" width="196" height="146" rx="10" fill="#FFFFFF" stroke="#9AA8B6" stroke-width="1.5"/>
+    <text x="40" y="306" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">dim_date</text>
+    <text x="40" y="332" fill="#C9731E">date_sk</text>
+    <text x="40" y="352">date</text>
+    <text x="40" y="372">month, quarter</text>
+    <text x="40" y="392">is_holiday</text>
+    <text x="40" y="412">fiscal_year</text>
+
+    <!-- dim_product -->
+    <rect x="540" y="30" width="196" height="146" rx="10" fill="#FFFFFF" stroke="#9AA8B6" stroke-width="1.5"/>
+    <text x="556" y="56" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">dim_product</text>
+    <text x="556" y="82" fill="#C9731E">product_sk</text>
+    <text x="556" y="102" fill="#5B6B7F">sku</text>
+    <text x="556" y="122">name, brand</text>
+    <text x="556" y="142">category</text>
+    <text x="556" y="162">list_price</text>
+
+    <!-- dim_store -->
+    <rect x="540" y="280" width="196" height="146" rx="10" fill="#FFFFFF" stroke="#9AA8B6" stroke-width="1.5"/>
+    <text x="556" y="306" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">dim_store</text>
+    <text x="556" y="332" fill="#C9731E">store_sk</text>
+    <text x="556" y="352" fill="#5B6B7F">store_code</text>
+    <text x="556" y="372">city, state</text>
+    <text x="556" y="392">region</text>
+    <text x="556" y="412">opened_on</text>
+  </g>
+  <g font-family="'Atkinson Hyperlegible Next','Segoe UI',system-ui,sans-serif" font-size="13" fill="#5B6B7F">
+    <text x="290" y="372">Facts: what happened, and how much.</text>
+    <text x="290" y="392">Dimensions: who, what, where, when.</text>
+    <text x="290" y="424"><tspan fill="#C9731E">orange</tspan>: surrogate keys</text>
+    <text x="290" y="444">grey: natural keys</text>
+  </g>
+</svg></div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="facts" hidden>
+    <div class="cols even">
+      <div class="prose">
+        <h3>Start with the grain</h3>
+        <p>The grain says what one row means. Declare it before choosing columns. "One row per order line" lets you answer questions about products; "one row per order" does not. Mixing grains in one table is the most common cause of double counting.</p>
+        <h3>Not every number adds up</h3>
+        <table class="tbl wide">
+          <tr><th>Measure kind</th><th>Example</th><th>Safe to SUM across</th></tr>
+          <tr><td><b>Additive</b></td><td>amount, quantity</td><td>every dimension</td></tr>
+          <tr><td><b>Semi-additive</b></td><td>account balance, stock on hand</td><td>accounts and stores, but not time. Use the last value or an average per period.</td></tr>
+          <tr><td><b>Non-additive</b></td><td>unit price, margin %</td><td>nothing. Store the additive parts and recompute the ratio.</td></tr>
+        </table>
+      </div>
+      <div class="prose">
+        <h3>Four kinds of fact table</h3>
+        <table class="tbl wide">
+          <tr><th>Kind</th><th>One row per</th><th>Example</th></tr>
+          <tr><td><b>Transaction</b></td><td>event, written once</td><td>an order line, a payment</td></tr>
+          <tr><td><b>Periodic snapshot</b></td><td>thing per period</td><td>account balance per day</td></tr>
+          <tr><td><b>Accumulating snapshot</b></td><td>process, updated as milestones happen</td><td>order with placed, shipped, delivered dates</td></tr>
+          <tr><td><b>Factless</b></td><td>event with nothing to measure</td><td>student attended class, product was on promotion</td></tr>
+        </table>
+        <p class="mt small muted">Facts carry surrogate keys (customer_sk, date_sk) rather than names. A fact row about Asha does not say "Chennai". It points at the dimension row that does, which is why the dimension's SCD type decides what reports say.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="dims" hidden>
+    <div class="cols even">
+      <div class="prose">
+        <h3>What goes in a dimension</h3>
+        <p>Everything you would put after "by" in a question: revenue <i>by city</i>, orders <i>by segment</i>, returns <i>by category</i>. Make attributes readable text ("Platinum", not "P"), and flatten hierarchies into columns (city, state, country) so a report needs one join, not three.</p>
+        <h3>Each column picks its own SCD type</h3>
+        <p>SCD is decided per column, not per table. A typical customer dimension mixes them:</p>
+        <table class="tbl">
+          <tr><th>Column</th><th>Type</th><th>Why</th></tr>
+          <tr data-t="0"><td>date_of_birth</td><td><b style="color:var(--c)">0</b></td><td>a fact about the person that should never move</td></tr>
+          <tr data-t="1"><td>email, phone</td><td><b style="color:var(--c)">1</b></td><td>only today's value is useful</td></tr>
+          <tr data-t="2"><td>city, segment</td><td><b style="color:var(--c)">2</b></td><td>revenue must stay where it happened</td></tr>
+          <tr data-t="3"><td>sales_region</td><td><b style="color:var(--c)">3</b></td><td>a re-org year needs old and new side by side</td></tr>
+        </table>
+      </div>
+      <div class="prose">
+        <h3>Dimension patterns worth knowing</h3>
+        <table class="tbl wide">
+          <tr><th>Pattern</th><th>What it is</th></tr>
+          <tr><td><b>Conformed</b></td><td>One dimension shared by many facts with the same meaning, so sales and returns can be compared by the same customer.</td></tr>
+          <tr><td><b>Role-playing</b></td><td>One table used in several roles: dim_date as order_date and ship_date.</td></tr>
+          <tr><td><b>Degenerate</b></td><td>A key with no table behind it, kept on the fact: order_number.</td></tr>
+          <tr><td><b>Junk</b></td><td>Leftover flags and codes bundled into one small table instead of ten tiny ones.</td></tr>
+          <tr><td><b>Mini-dimension</b></td><td>Fast-changing attributes (credit band, age band) split into their own table so Type 2 doesn't explode. This is SCD Type 4.</td></tr>
+          <tr><td><b>Unknown member</b></td><td>A row with sk = -1 ("Unknown") so facts with a missing customer still join.</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="keys" hidden>
+    <div class="cols">
+      <div class="prose">
+        <h3>Natural key</h3>
+        <p>The id from the source system: <code>customer_id = 101</code>. It identifies Asha the person.</p>
+        <h3>Surrogate key</h3>
+        <p>A meaningless number the warehouse creates: <code>customer_sk</code>. It identifies one <i>version</i> of Asha.</p>
+        <h3>Why you need both</h3>
+        <ol>
+          <li>Type 2 stores several rows for 101, so the natural key is no longer unique. Something has to tell the versions apart.</li>
+          <li>Source ids get reused, merged or changed when systems migrate. Your facts shouldn't care.</li>
+          <li>Small integers join faster than strings or composite keys.</li>
+          <li>You can point facts at an "Unknown" row (sk -1) when the customer hasn't arrived yet.</li>
+        </ol>
+        <div class="note" data-t="2">The fact gets its surrogate key at load time, by looking up the version that was valid on the event date. After that, history is just a join.</div>
+      </div>
+      <div class="fig" data-svg="assets/type2-keys.svg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 380" width="760" height="380" role="img" aria-labelledby="keys-title keys-desc">
+  <title id="keys-title">Facts point at the version that was true on the order date</title>
+  <desc id="keys-desc">Order 1 on 15 Jan stores customer_sk 1, the Chennai version. Order 2 on 10 Feb stores customer_sk 4, the Bengaluru version.</desc>
+  <rect width="760" height="380" rx="18" fill="#F3F6F8"/>
+  <g font-family="'Atkinson Hyperlegible Mono',ui-monospace,Menlo,monospace" font-size="12.5" fill="#14213D">
+    <!-- fact table -->
+    <text x="70" y="48" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">fact_orders</text>
+    <rect x="70" y="60" width="400" height="90" rx="8" fill="#FFFFFF" stroke="#C9D3DD"/>
+    <rect x="70" y="60" width="400" height="30" rx="8" fill="#E7ECF1"/>
+    <rect x="70" y="80" width="400" height="10" fill="#E7ECF1"/>
+    <text x="80" y="80" fill="#C9731E">customer_sk</text><text x="190" y="80">order_id</text><text x="280" y="80">order_date</text><text x="390" y="80">amount</text>
+    <line x1="70" y1="120" x2="470" y2="120" stroke="#E2E8EE"/>
+    <rect x="72" y="92" width="106" height="26" rx="4" fill="#DDF2EA"/>
+    <rect x="72" y="122" width="106" height="26" rx="4" fill="#0E8A6A"/>
+    <text x="80" y="110">1</text><text x="190" y="110">1</text><text x="280" y="110">2024-01-15</text><text x="390" y="110">1,200</text>
+    <text x="80" y="140" fill="#FFFFFF">4</text><text x="190" y="140">2</text><text x="280" y="140">2024-02-10</text><text x="390" y="140">800</text>
+
+    <!-- dim table -->
+    <text x="70" y="218" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">dim_customer (Type 2)</text>
+    <rect x="70" y="230" width="650" height="90" rx="8" fill="#FFFFFF" stroke="#C9D3DD"/>
+    <rect x="70" y="230" width="650" height="30" rx="8" fill="#E7ECF1"/>
+    <rect x="70" y="250" width="650" height="10" fill="#E7ECF1"/>
+    <text x="80" y="250" fill="#C9731E">customer_sk</text><text x="190" y="250" fill="#5B6B7F">customer_id</text><text x="300" y="250">city</text><text x="400" y="250">valid_from</text><text x="510" y="250">valid_to</text><text x="620" y="250">is_current</text>
+    <line x1="70" y1="290" x2="720" y2="290" stroke="#E2E8EE"/>
+    <rect x="72" y="262" width="106" height="26" rx="4" fill="#DDF2EA"/>
+    <rect x="72" y="292" width="106" height="26" rx="4" fill="#0E8A6A"/>
+    <text x="80" y="280">1</text><text x="190" y="280">101</text><text x="300" y="280">Chennai</text><text x="400" y="280">2024-01-01</text><text x="510" y="280">2024-02-01</text><text x="620" y="280">false</text>
+    <text x="80" y="310" fill="#FFFFFF">4</text><text x="190" y="310">101</text><text x="300" y="310">Bengaluru</text><text x="400" y="310">2024-02-01</text><text x="510" y="310">9999-12-31</text><text x="620" y="310">true</text>
+  </g>
+  <!-- links -->
+  <g fill="none" stroke-width="2">
+    <path d="M70 105 H44 V275 H66" stroke="#7CC7B0"/>
+    <path d="M70 135 H24 V305 H66" stroke="#0E8A6A"/>
+  </g>
+  <g fill="#0E8A6A"><path d="M66 300 l6 5 -6 5z"/></g>
+  <g fill="#7CC7B0"><path d="M66 270 l6 5 -6 5z"/></g>
+  <g font-family="'Atkinson Hyperlegible Next','Segoe UI',system-ui,sans-serif" font-size="14" fill="#14213D">
+    <text x="496" y="92">Each order keeps the key of the</text>
+    <text x="496" y="112">version that was true on its date:</text>
+    <text x="496" y="138" fill="#5B6B7F" font-size="13">valid_from ≤ order_date &lt; valid_to</text>
+    <text x="70" y="352" font-size="13" fill="#5B6B7F">Join on customer_sk for history as it was. Join on customer_id with is_current for as it is now.</text>
+  </g>
+</svg></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== TYPE 0 ============================== -->
+<section class="panel" id="type0" role="tabpanel" aria-labelledby="tab-type0" data-t="0" hidden>
+  <div class="phead">
+    <span class="numeral" aria-hidden="true">0</span>
+    <div>
+      <h2>Keep the original</h2>
+      <p class="rule">Write the value once. Never change it, whatever the source says later. New keys are still added.</p>
+    </div>
+    <div class="meters">
+      <div><b>History kept</b><span class="meter" title="the first value only"><i class="on"></i><i></i><i></i><i></i></span><br>first value only</div>
+      <div><b>Rows per key</b>1</div>
+      <div><b>Adds</b>nothing</div>
+    </div>
+  </div>
+  <div class="subtabs" role="tablist" aria-label="Type 0">
+    <button role="tab" data-sub="see">See it</button>
+    <button role="tab" data-sub="build">Build it</button>
+    <button role="tab" data-sub="query">Query it</button>
+    <button role="tab" data-sub="watch">Watch out</button>
+  </div>
+
+  <div class="sub" data-sub="see">
+    <div class="flow tbl-scroll">
+      <div><p class="cap">Dimension <span>after 1 Jan</span></p>
+        <table class="tbl"><tr><th>customer_id</th><th>name</th><th>city</th><th>segment</th></tr>
+          <tr><td>101</td><td>Asha</td><td>Chennai</td><td>Silver</td></tr>
+          <tr><td>102</td><td>Ravi</td><td>Mumbai</td><td>Gold</td></tr>
+          <tr><td>103</td><td>Meera</td><td>Delhi</td><td>Silver</td></tr></table></div>
+      <span class="arrow" aria-hidden="true">+</span>
+      <div><p class="cap">Source <span>on 1 Feb</span></p>
+        <table class="tbl"><tr><th>customer_id</th><th>name</th><th>city</th><th>segment</th></tr>
+          <tr><td>101</td><td>Asha</td><td class="ign">Bengaluru</td><td>Silver</td></tr>
+          <tr><td>102</td><td>Ravi</td><td>Mumbai</td><td class="ign">Platinum</td></tr>
+          <tr><td>103</td><td>Meera</td><td>Delhi</td><td>Silver</td></tr>
+          <tr class="add"><td>104</td><td>Kabir</td><td>Pune</td><td>Bronze</td></tr></table></div>
+      <span class="arrow" aria-hidden="true">=</span>
+      <div><p class="cap">Dimension <span>after 1 Feb</span></p>
+        <table class="tbl"><tr><th>customer_id</th><th>name</th><th>city</th><th>segment</th></tr>
+          <tr><td>101</td><td>Asha</td><td>Chennai</td><td>Silver</td></tr>
+          <tr><td>102</td><td>Ravi</td><td>Mumbai</td><td>Gold</td></tr>
+          <tr><td>103</td><td>Meera</td><td>Delhi</td><td>Silver</td></tr>
+          <tr class="add"><td>104</td><td>Kabir</td><td>Pune</td><td>Bronze</td></tr></table></div>
+    </div>
+    <div class="legend"><span class="l-ign">struck out: change ignored</span><span>shaded: new row</span></div>
+    <div class="cols even mt">
+      <div class="prose">
+        <h3>What happened</h3>
+        <ul>
+          <li>Asha's move and Ravi's upgrade were ignored. Their rows are frozen.</li>
+          <li>Kabir has never been seen, so he is added.</li>
+          <li>The table only grows. No row is ever updated.</li>
+        </ul>
+      </div>
+      <div class="prose">
+        <h3>Good fits</h3>
+        <div class="chips"><span class="chip">date_of_birth</span><span class="chip">original_signup_channel</span><span class="chip">first_order_date</span><span class="chip">account_opened_on</span><span class="chip">dim_date columns</span></div>
+        <p class="small muted">City is a bad fit, which is exactly why this example looks wrong: Asha does live in Bengaluru now. Type 0 is for values that are true forever.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="build" hidden>
+    <div class="cols">
+      <div class="prose">
+        <div class="only-py">
+          <ol class="steps">
+            <li><b>Find unseen keys.</b> A <code>left_anti</code> join keeps source rows whose key is not in the dimension. Asha, Ravi and Meera drop out. Kabir stays.</li>
+            <li><b>Append them.</b> <code>unionByName</code> adds Kabir. Existing rows are never touched, so there is nothing to compare.</li>
+          </ol>
+        </div>
+        <div class="only-sql">
+          <ol class="steps">
+            <li><b>Match on the key.</b> MERGE pairs each source row with the dimension row that has the same customer_id.</li>
+            <li><b>Leave out WHEN MATCHED.</b> With no matched clause, a matched row is left alone. That one omission is the whole of Type 0.</li>
+            <li><b>Insert the rest.</b> <code>WHEN NOT MATCHED THEN INSERT *</code> adds Kabir.</li>
+          </ol>
+        </div>
+        <div class="note">Type 0 needs no compare logic at all, so it is also the cheapest load: an anti-join and an append.</div>
+      </div>
+      <div>
+        <div class="codebox only-py"><div class="file">scd/type0.py<button class="copy" type="button">Copy</button></div><pre><code class="lang-py" data-src="scd/type0.py">from pyspark.sql import DataFrame
+
+
+def apply_scd0(dim: DataFrame, src: DataFrame, key: str) -&gt; DataFrame:
+    # Keys the dimension has never seen are added. Everything else is frozen.
+    new_rows = src.join(dim, on=key, how="left_anti")
+    return dim.unionByName(new_rows.select(dim.columns))</code></pre></div>
+        <div class="codebox only-sql"><div class="file">sql/01_scd_type0.sql<button class="copy" type="button">Copy</button></div><pre><code class="lang-sql" data-src="sql/01_scd_type0.sql">-- SCD Type 0: retain the original. Existing rows never change, new keys are added.
+
+CREATE OR REPLACE TABLE dim_customer_scd0 USING DELTA AS
+SELECT * FROM stg_customer_day1;
+
+MERGE INTO dim_customer_scd0 AS t
+USING stg_customer_day2 AS s
+ON t.customer_id = s.customer_id
+-- no WHEN MATCHED clause: a matched row is left alone
+WHEN NOT MATCHED THEN INSERT *;
+
+SELECT * FROM dim_customer_scd0 ORDER BY customer_id;</code></pre></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="query" hidden>
+    <div class="cols">
+      <div class="prose">
+        <p class="lede">Nothing special. One row per key, so you join facts on the key and every report uses the original value.</p>
+        <p>That is the point of Type 0: a report on "revenue by signup channel" gives the same answer next year as today, because nobody can rewrite the channel a customer arrived through.</p>
+      </div>
+      <div>
+        <div class="codebox only-py"><div class="file">Revenue by original value<button class="copy" type="button">Copy</button></div><pre class="short"><code class="lang-py">revenue = (orders.join(dim_customer, "customer_id")
+                 .groupBy("city")
+                 .sum("amount"))
+# Asha's orders all land in Chennai, the city she signed up in.</code></pre></div>
+        <div class="codebox only-sql"><div class="file">Revenue by original value<button class="copy" type="button">Copy</button></div><pre class="short"><code class="lang-sql">SELECT d.city, SUM(o.amount) AS revenue
+FROM stg_orders o
+JOIN dim_customer_scd0 d ON d.customer_id = o.customer_id
+GROUP BY d.city;
+-- Asha's orders all land in Chennai, the city she signed up in.</code></pre></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="watch" hidden>
+    <div class="gotchas">
+      <div class="gotcha"><b>It's a per-column choice</b><p>Real tables mix types. Keep date_of_birth as Type 0 while email is Type 1 and city is Type 2 in the same row.</p></div>
+      <div class="gotcha"><b>Typos are permanent</b><p>The pipeline will never correct a wrong value. Keep a manual, audited fix path for real data errors.</p></div>
+      <div class="gotcha"><b>A NULL first value stays NULL</b><p>If the first load had no date_of_birth, Type 0 keeps the NULL forever. A common variant is "fill once": <code>COALESCE(existing, incoming)</code>.</p></div>
+      <div class="gotcha"><b>Silent drift</b><p>Using Type 0 on something that does change, like city, makes reports quietly wrong. The data looks clean and the answer is stale.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== TYPE 1 ============================== -->
+<section class="panel" id="type1" role="tabpanel" aria-labelledby="tab-type1" data-t="1" hidden>
+  <div class="phead">
+    <span class="numeral" aria-hidden="true">1</span>
+    <div>
+      <h2>Overwrite</h2>
+      <p class="rule">The new value replaces the old one. The table always looks like the source does today, and the past is restated.</p>
+    </div>
+    <div class="meters">
+      <div><b>History kept</b><span class="meter" title="none"><i></i><i></i><i></i><i></i></span><br>none</div>
+      <div><b>Rows per key</b>1</div>
+      <div><b>Adds</b>nothing</div>
+    </div>
+  </div>
+  <div class="subtabs" role="tablist" aria-label="Type 1">
+    <button role="tab" data-sub="see">See it</button>
+    <button role="tab" data-sub="build">Build it</button>
+    <button role="tab" data-sub="query">Query it</button>
+    <button role="tab" data-sub="watch">Watch out</button>
+  </div>
+
+  <div class="sub" data-sub="see">
+    <div class="flow tbl-scroll">
+      <div><p class="cap">Dimension <span>after 1 Jan</span></p>
+        <table class="tbl"><tr><th>customer_id</th><th>name</th><th>city</th><th>segment</th></tr>
+          <tr><td>101</td><td>Asha</td><td>Chennai</td><td>Silver</td></tr>
+          <tr><td>102</td><td>Ravi</td><td>Mumbai</td><td>Gold</td></tr>
+          <tr><td>103</td><td>Meera</td><td>Delhi</td><td>Silver</td></tr></table></div>
+      <span class="arrow" aria-hidden="true">+</span>
+      <div><p class="cap">Source <span>on 1 Feb</span></p>
+        <table class="tbl"><tr><th>customer_id</th><th>name</th><th>city</th><th>segment</th></tr>
+          <tr><td>101</td><td>Asha</td><td class="chg">Bengaluru</td><td>Silver</td></tr>
+          <tr><td>102</td><td>Ravi</td><td>Mumbai</td><td class="chg">Platinum</td></tr>
+          <tr><td>103</td><td>Meera</td><td>Delhi</td><td>Silver</td></tr>
+          <tr class="add"><td>104</td><td>Kabir</td><td>Pune</td><td>Bronze</td></tr></table></div>
+      <span class="arrow" aria-hidden="true">=</span>
+      <div><p class="cap">Dimension <span>after 1 Feb</span></p>
+        <table class="tbl"><tr><th>customer_id</th><th>name</th><th>city</th><th>segment</th></tr>
+          <tr><td>101</td><td>Asha</td><td class="chg">Bengaluru</td><td>Silver</td></tr>
+          <tr><td>102</td><td>Ravi</td><td>Mumbai</td><td class="chg">Platinum</td></tr>
+          <tr><td>103</td><td>Meera</td><td>Delhi</td><td>Silver</td></tr>
+          <tr class="add"><td>104</td><td>Kabir</td><td>Pune</td><td>Bronze</td></tr></table></div>
+    </div>
+    <div class="legend"><span>shaded: overwritten or new</span></div>
+    <div class="cols even mt">
+      <div class="prose">
+        <h3>What happened</h3>
+        <ul>
+          <li>"Chennai" and "Gold" are gone. Nothing in the table says they ever existed.</li>
+          <li>Asha's January order now reports under Bengaluru. Type 1 rewrites the past.</li>
+          <li>Meera's row is unchanged, Kabir is added.</li>
+        </ul>
+      </div>
+      <div class="prose">
+        <h3>Good fits</h3>
+        <div class="chips"><span class="chip">email</span><span class="chip">phone</span><span class="chip">spelling fixes</span><span class="chip">data corrections</span><span class="chip">preferred_language</span></div>
+        <p class="small muted">Use it when the old value is either wrong or useless. A typo fix should be Type 1 even on a column that is otherwise Type 2: a correction is not a change in the world.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="build" hidden>
+    <div class="cols">
+      <div class="prose">
+        <div class="only-py">
+          <ol class="steps">
+            <li><b>Keep what the source didn't send.</b> <code>left_anti</code> on the key keeps dimension rows with no incoming version. This makes the function work for full snapshots and for change-only batches.</li>
+            <li><b>The source wins for everything it sent.</b> Changed rows replace old ones and new keys are added in the same union. No compare needed: an unchanged row overwrites itself with identical values.</li>
+          </ol>
+          <div class="note">The result is a new DataFrame. To persist it, write it to a new table or path. Overwriting the table you are reading from in the same job is unsafe in Spark; use a Delta MERGE for in-place updates.</div>
+        </div>
+        <div class="only-sql">
+          <ol class="steps">
+            <li><b>Match on the key.</b></li>
+            <li><b>Update only real changes.</b> <code>WHEN MATCHED AND (... IS DISTINCT FROM ...)</code> skips identical rows. Delta rewrites whole files for each updated row, so skipping no-ops saves I/O and keeps the table's change feed clean.</li>
+            <li><b>Insert new keys.</b></li>
+          </ol>
+          <div class="note"><code>a != b</code> is NULL, not true, when either side is NULL, so a change from NULL to "Pune" would be missed. <code>IS DISTINCT FROM</code> (or <code>&lt;=&gt;</code>) treats NULLs as comparable values.</div>
+        </div>
+      </div>
+      <div>
+        <div class="codebox only-py"><div class="file">scd/type1.py<button class="copy" type="button">Copy</button></div><pre><code class="lang-py" data-src="scd/type1.py">from pyspark.sql import DataFrame
+
+
+def apply_scd1(dim: DataFrame, src: DataFrame, key: str) -&gt; DataFrame:
+    # 1. Rows the source did not send stay exactly as they are.
+    untouched = dim.join(src, on=key, how="left_anti")
+    # 2. Rows the source did send win: changed keys are replaced, new keys are added.
+    return untouched.unionByName(src.select(dim.columns))</code></pre></div>
+        <div class="codebox only-sql"><div class="file">sql/02_scd_type1.sql<button class="copy" type="button">Copy</button></div><pre><code class="lang-sql" data-src="sql/02_scd_type1.sql">-- SCD Type 1: overwrite. The table always shows the latest value, history is lost.
+
+CREATE OR REPLACE TABLE dim_customer_scd1 USING DELTA AS
+SELECT * FROM stg_customer_day1;
+
+MERGE INTO dim_customer_scd1 AS t
+USING stg_customer_day2 AS s
+ON t.customer_id = s.customer_id
+-- only rewrite rows that really changed. IS DISTINCT FROM treats NULL = NULL as equal.
+WHEN MATCHED AND (t.name    IS DISTINCT FROM s.name
+               OR t.city    IS DISTINCT FROM s.city
+               OR t.segment IS DISTINCT FROM s.segment) THEN
+  UPDATE SET name = s.name, city = s.city, segment = s.segment
+WHEN NOT MATCHED THEN INSERT *;
+
+SELECT * FROM dim_customer_scd1 ORDER BY customer_id;</code></pre></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="query" hidden>
+    <div class="cols">
+      <div class="prose">
+        <p class="lede">One row per key, so the join is simple. Every report, even one about last year, uses today's values.</p>
+        <table class="tbl">
+          <tr><th>Revenue by city</th><th>Before 1 Feb load</th><th>After 1 Feb load</th></tr>
+          <tr><td>Chennai</td><td>₹1,200</td><td class="chg">₹0</td></tr>
+          <tr><td>Bengaluru</td><td>₹0</td><td class="chg">₹1,200</td></tr>
+        </table>
+        <p class="mt small muted">The same January report gives a different answer depending on when you run it. That is fine for an email address, and a problem for anything finance reconciles.</p>
+      </div>
+      <div>
+        <div class="codebox only-py"><div class="file">Revenue by current value<button class="copy" type="button">Copy</button></div><pre class="short"><code class="lang-py">revenue = (orders.join(dim_customer, "customer_id")
+                 .groupBy("city")
+                 .sum("amount"))</code></pre></div>
+        <div class="codebox only-sql"><div class="file">Revenue by current value<button class="copy" type="button">Copy</button></div><pre class="short"><code class="lang-sql">SELECT d.city, SUM(o.amount) AS revenue
+FROM stg_orders o
+JOIN dim_customer_scd1 d ON d.customer_id = o.customer_id
+GROUP BY d.city;</code></pre></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="watch" hidden>
+    <div class="gotchas">
+      <div class="gotcha"><b>History is restated</b><p>Published numbers stop matching a rerun. If anyone reconciles against last month's report, that column wants Type 2.</p></div>
+      <div class="gotcha"><b>Duplicate keys in one batch</b><p>Two source rows for 101 make MERGE fail ("multiple source rows matched"). Deduplicate first: keep the latest per key by timestamp or sequence.</p></div>
+      <div class="gotcha"><b>NULL comparisons</b><p><code>!=</code> never fires when a side is NULL. Use <code>IS DISTINCT FROM</code> in SQL and <code>eqNullSafe</code> in PySpark.</p></div>
+      <div class="gotcha"><b>Deletes don't arrive</b><p>A snapshot or change-only batch can't tell you a row was deleted. Compare full snapshots or use CDC.</p></div>
+      <div class="gotcha"><b>Add an audit column</b><p>An <code>updated_at</code> column costs nothing and tells you when the overwrite happened, even though it can't tell you what was there before.</p></div>
+      <div class="gotcha"><b>Aggregates go stale</b><p>Pre-computed summaries built from the old values must be rebuilt after a Type 1 change, or they disagree with the dimension.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== TYPE 2 ============================== -->
+<section class="panel" id="type2" role="tabpanel" aria-labelledby="tab-type2" data-t="2" hidden>
+  <div class="phead">
+    <span class="numeral" aria-hidden="true">2</span>
+    <div>
+      <h2>Add a row</h2>
+      <p class="rule">Close the current version and insert a new one. Every past value survives, with the dates it was true.</p>
+    </div>
+    <div class="meters">
+      <div><b>History kept</b><span class="meter" title="every version"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><br>every version</div>
+      <div><b>Rows per key</b>one per version</div>
+      <div><b>Adds</b>sk, valid_from, valid_to, is_current</div>
+    </div>
+  </div>
+  <div class="subtabs" role="tablist" aria-label="Type 2">
+    <button role="tab" data-sub="see">See it</button>
+    <button role="tab" data-sub="build">Build it</button>
+    <button role="tab" data-sub="merge">The MERGE trick</button>
+    <button role="tab" data-sub="query">Query it</button>
+    <button role="tab" data-sub="watch">Watch out</button>
+  </div>
+
+  <div class="sub" data-sub="see">
+    <div class="flow tbl-scroll">
+      <div><p class="cap">Source <span>on 1 Feb</span></p>
+        <table class="tbl"><tr><th>customer_id</th><th>city</th><th>segment</th></tr>
+          <tr><td>101</td><td class="chg">Bengaluru</td><td>Silver</td></tr>
+          <tr><td>102</td><td>Mumbai</td><td class="chg">Platinum</td></tr>
+          <tr><td>103</td><td>Delhi</td><td>Silver</td></tr>
+          <tr class="add"><td>104</td><td>Pune</td><td>Bronze</td></tr></table></div>
+      <span class="arrow" aria-hidden="true">=</span>
+      <div><p class="cap">Dimension <span>after 1 Feb</span></p>
+        <table class="tbl"><tr><th>customer_sk</th><th>customer_id</th><th>city</th><th>segment</th><th>valid_from</th><th>valid_to</th><th>is_current</th></tr>
+          <tr class="old"><td class="sk">1</td><td>101</td><td>Chennai</td><td>Silver</td><td>2024-01-01</td><td class="chg">2024-02-01</td><td class="chg">false</td></tr>
+          <tr class="add"><td class="sk">4</td><td>101</td><td>Bengaluru</td><td>Silver</td><td>2024-02-01</td><td>9999-12-31</td><td>true</td></tr>
+          <tr class="old"><td class="sk">2</td><td>102</td><td>Mumbai</td><td>Gold</td><td>2024-01-01</td><td class="chg">2024-02-01</td><td class="chg">false</td></tr>
+          <tr class="add"><td class="sk">5</td><td>102</td><td>Mumbai</td><td>Platinum</td><td>2024-02-01</td><td>9999-12-31</td><td>true</td></tr>
+          <tr><td class="sk">3</td><td>103</td><td>Delhi</td><td>Silver</td><td>2024-01-01</td><td>9999-12-31</td><td>true</td></tr>
+          <tr class="add"><td class="sk">6</td><td>104</td><td>Pune</td><td>Bronze</td><td>2024-02-01</td><td>9999-12-31</td><td>true</td></tr></table></div>
+    </div>
+    <div class="legend"><span class="l-old">grey: closed version, kept forever</span><span>shaded: new version or closing edit</span></div>
+    <div class="cols even mt">
+      <div class="prose">
+        <h3>What happened</h3>
+        <ul>
+          <li>Asha's Chennai row was closed: valid_to became 1 Feb and is_current became false. A new Bengaluru row opened.</li>
+          <li>Ravi got the same treatment for his segment. Meera was untouched. Kabir got his first version.</li>
+          <li>Each version has its own <b>customer_sk</b>. customer_id 101 now appears twice, so it can't be the key any more.</li>
+        </ul>
+      </div>
+      <div class="prose">
+        <h3>Reading a version row</h3>
+        <table class="tbl wide">
+          <tr><td><b>valid_from</b></td><td>first day this version is true (inclusive)</td></tr>
+          <tr><td><b>valid_to</b></td><td>first day it is no longer true (exclusive). Equals the next version's valid_from, so there are no gaps or overlaps.</td></tr>
+          <tr><td><b>9999-12-31</b></td><td>"still open". A far-future date keeps range filters simple; NULL would need COALESCE everywhere.</td></tr>
+          <tr><td><b>is_current</b></td><td>shortcut for <code>valid_to = '9999-12-31'</code>, cheap to filter and partition on.</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="build" hidden>
+    <div class="cols">
+      <div class="prose">
+        <div class="only-py">
+          <ol class="steps">
+            <li><b>Find changed keys.</b> Join current rows to the source and keep keys where any tracked column differs. <code>eqNullSafe</code> makes NULL vs NULL count as equal.</li>
+            <li><b>Close their current version.</b> Set valid_to to the load date and is_current to false.</li>
+            <li><b>Open new versions</b> for changed keys and never-seen keys, with new surrogate keys after the current maximum.</li>
+            <li><b>Keep everything else</b>: history rows and unchanged current rows, then union the three parts.</li>
+          </ol>
+          <p class="small muted">Running the same snapshot twice is safe: nothing differs, so nothing is closed or opened. <code>start_scd2</code> does the first load, and <code>lookup_sk</code> stamps facts with the right version.</p>
+        </div>
+        <div class="only-sql">
+          <ol class="steps">
+            <li><b>Create the table</b> with a surrogate key and the validity columns.</li>
+            <li><b>First load:</b> every row becomes version 1, open until 9999-12-31.</li>
+            <li><b>Stage changed rows twice</b>, once with merge_key = customer_id and once with merge_key = NULL. See the MERGE trick tab for why.</li>
+            <li><b>Number new versions</b> after the current maximum surrogate key. Gaps are fine.</li>
+            <li><b>One MERGE</b>: matched and changed rows are closed, unmatched rows (the NULL copies and brand-new keys) are inserted.</li>
+          </ol>
+          <p class="small muted">Reruns are safe: on the second run nothing differs, so no row is staged twice and the MERGE changes nothing.</p>
+        </div>
+      </div>
+      <div>
+        <div class="codebox only-py"><div class="file">scd/type2.py<button class="copy" type="button">Copy</button></div><pre><code class="lang-py" data-src="scd/type2.py">from functools import reduce
+from operator import or_
+
+from pyspark.sql import DataFrame, Window
+from pyspark.sql import functions as F
+
+HIGH_DATE = "9999-12-31"
+
+
+def _open_versions(
+    rows: DataFrame, load_date: str, start_sk: int, key: str, sk_col: str
+) -&gt; DataFrame:
+    # shortcut: a global row_number runs on one partition; fine for daily deltas,
+    # switch to an IDENTITY column or xxhash64(key, valid_from) for very large loads.
+    return rows.select(
+        (F.lit(start_sk) + F.row_number().over(Window.orderBy(key)))
+        .cast("bigint")
+        .alias(sk_col),
+        "*",
+        F.lit(load_date).cast("date").alias("valid_from"),
+        F.lit(HIGH_DATE).cast("date").alias("valid_to"),
+        F.lit(True).alias("is_current"),
+    )
+
+
+def start_scd2(
+    src: DataFrame, key: str, load_date: str, sk_col: str = "customer_sk"
+) -&gt; DataFrame:
+    """First load: every row becomes version 1."""
+    return _open_versions(src, load_date, 0, key, sk_col)
+
+
+def apply_scd2(
+    dim: DataFrame,
+    src: DataFrame,
+    key: str,
+    load_date: str,
+    tracked: list,
+    sk_col: str = "customer_sk",
+) -&gt; DataFrame:
+    current = dim.filter("is_current")
+
+    # 1. Which keys changed? eqNullSafe is SQL's &lt;=&gt;, so NULL vs NULL counts as equal.
+    d, s = current.alias("d"), src.alias("s")
+    differs = reduce(
+        or_, [~F.col(f"d.{c}").eqNullSafe(F.col(f"s.{c}")) for c in tracked]
+    )
+    changed_keys = d.join(s, key).filter(differs).select(key)
+
+    # 2. Close the current version of every changed key.
+    closed = (
+        current.join(changed_keys, key, "left_semi")
+        .withColumn("valid_to", F.lit(load_date).cast("date"))
+        .withColumn("is_current", F.lit(False))
+    )
+
+    # 3. Open a new version for changed keys and for keys we have never seen.
+    brand_new = src.join(current, key, "left_anti")
+    incoming = src.join(changed_keys, key, "left_semi").unionByName(brand_new)
+    max_sk = dim.agg(F.max(sk_col)).first()[0] or 0
+    opened = _open_versions(incoming, load_date, max_sk, key, sk_col)
+
+    # 4. Every other row (history + unchanged current rows) is kept as-is.
+    kept = dim.join(closed.select(sk_col), sk_col, "left_anti")
+    return kept.unionByName(closed).unionByName(opened.select(dim.columns))
+
+
+def lookup_sk(
+    fact: DataFrame,
+    dim: DataFrame,
+    key: str,
+    date_col: str,
+    sk_col: str = "customer_sk",
+) -&gt; DataFrame:
+    """Stamp each fact row with the surrogate key of the version valid on its date."""
+    v = dim.select(key, sk_col, "valid_from", "valid_to").alias("v")
+    f = fact.alias("f")
+    on = (
+        (F.col(f"f.{key}") == F.col(f"v.{key}"))
+        &amp; (F.col(f"f.{date_col}") &gt;= F.col("v.valid_from"))
+        &amp; (F.col(f"f.{date_col}") &lt; F.col("v.valid_to"))
+    )
+    return f.join(v, on, "left").select("f.*", F.col(f"v.{sk_col}"))</code></pre></div>
+        <div class="codebox only-sql"><div class="file">sql/03_scd_type2.sql<button class="copy" type="button">Copy</button></div><pre><code class="lang-sql" data-src="sql/03_scd_type2.sql">-- SCD Type 2: add a row per change.
+-- One MERGE closes the old version and inserts the new one.
+
+-- 1. One row per version. valid_to is exclusive, the open version ends on 9999-12-31.
+--    On Databricks you can declare
+--    customer_sk BIGINT GENERATED ALWAYS AS IDENTITY instead.
+CREATE OR REPLACE TABLE dim_customer_scd2 (
+  customer_sk BIGINT,
+  customer_id INT,
+  name        STRING,
+  city        STRING,
+  segment     STRING,
+  valid_from  DATE,
+  valid_to    DATE,
+  is_current  BOOLEAN
+) USING DELTA;
+
+-- 2. First load (2024-01-01): every row is version 1.
+INSERT INTO dim_customer_scd2
+SELECT ROW_NUMBER() OVER (ORDER BY customer_id), customer_id, name, city, segment,
+       DATE '2024-01-01', DATE '9999-12-31', true
+FROM stg_customer_day1;
+
+-- 3. Stage the 2024-02-01 snapshot. Changed rows appear twice:
+--    a) merge_key = customer_id  matches the current row, so MERGE closes it
+--    b) merge_key = NULL         never matches, so MERGE inserts the new version
+CREATE OR REPLACE TEMP VIEW scd2_staged AS
+SELECT customer_id AS merge_key, s.* FROM stg_customer_day2 s
+UNION ALL
+SELECT NULL AS merge_key, s.*
+FROM stg_customer_day2 s
+JOIN dim_customer_scd2 d ON d.customer_id = s.customer_id AND d.is_current
+WHERE d.city IS DISTINCT FROM s.city OR d.segment IS DISTINCT FROM s.segment;
+
+-- 4. Surrogate keys only need to be unique, so gaps are fine.
+CREATE OR REPLACE TEMP VIEW scd2_source AS
+SELECT st.*,
+       (SELECT COALESCE(MAX(customer_sk), 0) FROM dim_customer_scd2)
+         + ROW_NUMBER() OVER (ORDER BY customer_id, merge_key NULLS LAST) AS new_sk
+FROM scd2_staged st;
+
+MERGE INTO dim_customer_scd2 AS t
+USING scd2_source AS u
+ON t.customer_id = u.merge_key AND t.is_current
+WHEN MATCHED AND (t.city    IS DISTINCT FROM u.city OR
+                  t.segment IS DISTINCT FROM u.segment) THEN
+  UPDATE SET valid_to = DATE '2024-02-01', is_current = false
+WHEN NOT MATCHED THEN
+  INSERT (customer_sk, customer_id, name, city, segment,
+          valid_from, valid_to, is_current)
+  VALUES (u.new_sk, u.customer_id, u.name, u.city, u.segment,
+          DATE '2024-02-01', DATE '9999-12-31', true);
+
+SELECT * FROM dim_customer_scd2 ORDER BY customer_id, valid_from;</code></pre></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="merge" hidden>
+    <div class="cols wide-left">
+      <div class="fig" data-svg="assets/merge-trick.svg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 330" width="780" height="330" role="img" aria-labelledby="mt-title mt-desc">
+  <title id="mt-title">The Type 2 MERGE trick</title>
+  <desc id="mt-desc">Changed rows are staged twice. The copy with a real merge_key matches the current version and closes it. The copy with a NULL merge_key can never match, so it is inserted as the new version.</desc>
+  <rect width="780" height="330" rx="18" fill="#F3F6F8"/>
+  <g font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700" fill="#14213D">
+    <text x="28" y="40">scd2_staged</text>
+    <text x="440" y="40">what MERGE does with it</text>
+  </g>
+  <g font-family="'Atkinson Hyperlegible Mono',ui-monospace,Menlo,monospace" font-size="12.5" fill="#14213D">
+    <rect x="28" y="54" width="380" height="210" rx="8" fill="#FFFFFF" stroke="#C9D3DD"/>
+    <rect x="28" y="54" width="380" height="30" rx="8" fill="#E7ECF1"/>
+    <rect x="28" y="74" width="380" height="10" fill="#E7ECF1"/>
+    <text x="38" y="74" fill="#C9731E">merge_key</text><text x="134" y="74">customer_id</text><text x="236" y="74">city</text><text x="330" y="74">segment</text>
+    <g>
+      <text x="38" y="106">101</text><text x="134" y="106">101</text><text x="236" y="106">Bengaluru</text><text x="330" y="106">Silver</text>
+      <rect x="30" y="118" width="376" height="26" fill="#DDF2EA"/>
+      <text x="38" y="136" fill="#0E8A6A" font-weight="700">NULL</text><text x="134" y="136">101</text><text x="236" y="136">Bengaluru</text><text x="330" y="136">Silver</text>
+      <text x="38" y="166">102</text><text x="134" y="166">102</text><text x="236" y="166">Mumbai</text><text x="330" y="166">Platinum</text>
+      <rect x="30" y="178" width="376" height="26" fill="#DDF2EA"/>
+      <text x="38" y="196" fill="#0E8A6A" font-weight="700">NULL</text><text x="134" y="196">102</text><text x="236" y="196">Mumbai</text><text x="330" y="196">Platinum</text>
+      <text x="38" y="226">103</text><text x="134" y="226">103</text><text x="236" y="226">Delhi</text><text x="330" y="226">Silver</text>
+      <text x="38" y="256">104</text><text x="134" y="256">104</text><text x="236" y="256">Pune</text><text x="330" y="256">Bronze</text>
+    </g>
+  </g>
+  <g stroke="#C9D3DD" stroke-width="1.5"><path d="M414 101 H432"/><path d="M414 131 H432"/><path d="M414 161 H432"/><path d="M414 191 H432"/><path d="M414 221 H432"/><path d="M414 251 H432"/></g>
+  <g font-family="'Atkinson Hyperlegible Next','Segoe UI',system-ui,sans-serif" font-size="13.5" fill="#14213D">
+    <text x="440" y="106">matched, changed: close sk 1 (valid_to = 1 Feb)</text>
+    <text x="440" y="136" fill="#0E8A6A" font-weight="700">not matched: insert new Bengaluru version</text>
+    <text x="440" y="166">matched, changed: close sk 2</text>
+    <text x="440" y="196" fill="#0E8A6A" font-weight="700">not matched: insert new Platinum version</text>
+    <text x="440" y="226" fill="#5B6B7F">matched, same values: nothing happens</text>
+    <text x="440" y="256" fill="#0E8A6A" font-weight="700">not matched: insert, Kabir is new</text>
+    <text x="28" y="298" fill="#5B6B7F">Changed rows appear twice. NULL never equals anything, so that copy always falls into WHEN NOT MATCHED.</text>
+    <text x="28" y="318" fill="#5B6B7F">One atomic MERGE closes the old row and opens the new one.</text>
+  </g>
+</svg></div>
+      <div class="prose">
+        <h3>The problem</h3>
+        <p>Asha changed, so her key needs two actions: close the Chennai row and insert the Bengaluru row. A MERGE acts on each matched target row at most once, so one source row can't do both.</p>
+        <h3>The trick</h3>
+        <p>Send changed rows in twice. The copy with <code>merge_key = customer_id</code> matches her current row and closes it. The copy with <code>merge_key = NULL</code> can never match (NULL equals nothing), so it falls into <code>WHEN NOT MATCHED</code> and becomes the new version.</p>
+        <h3>Why not UPDATE then INSERT?</h3>
+        <p>It works, but after the UPDATE the changed rows are already closed, so the INSERT has to find them again some other way, and a failure between the two leaves the table half-loaded. One MERGE is atomic.</p>
+        <p class="small muted">This is the pattern from the Delta Lake docs. Databricks declarative pipelines (formerly Delta Live Tables) can also do it for you with <code>APPLY CHANGES ... STORED AS SCD TYPE 2</code>.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="query" hidden>
+    <div class="cols even">
+      <div>
+        <div class="fig tight" data-svg="assets/type2-keys.svg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 380" width="760" height="380" role="img" aria-labelledby="keys-title-2 keys-desc-2">
+  <title id="keys-title-2">Facts point at the version that was true on the order date</title>
+  <desc id="keys-desc-2">Order 1 on 15 Jan stores customer_sk 1, the Chennai version. Order 2 on 10 Feb stores customer_sk 4, the Bengaluru version.</desc>
+  <rect width="760" height="380" rx="18" fill="#F3F6F8"/>
+  <g font-family="'Atkinson Hyperlegible Mono',ui-monospace,Menlo,monospace" font-size="12.5" fill="#14213D">
+    <!-- fact table -->
+    <text x="70" y="48" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">fact_orders</text>
+    <rect x="70" y="60" width="400" height="90" rx="8" fill="#FFFFFF" stroke="#C9D3DD"/>
+    <rect x="70" y="60" width="400" height="30" rx="8" fill="#E7ECF1"/>
+    <rect x="70" y="80" width="400" height="10" fill="#E7ECF1"/>
+    <text x="80" y="80" fill="#C9731E">customer_sk</text><text x="190" y="80">order_id</text><text x="280" y="80">order_date</text><text x="390" y="80">amount</text>
+    <line x1="70" y1="120" x2="470" y2="120" stroke="#E2E8EE"/>
+    <rect x="72" y="92" width="106" height="26" rx="4" fill="#DDF2EA"/>
+    <rect x="72" y="122" width="106" height="26" rx="4" fill="#0E8A6A"/>
+    <text x="80" y="110">1</text><text x="190" y="110">1</text><text x="280" y="110">2024-01-15</text><text x="390" y="110">1,200</text>
+    <text x="80" y="140" fill="#FFFFFF">4</text><text x="190" y="140">2</text><text x="280" y="140">2024-02-10</text><text x="390" y="140">800</text>
+
+    <!-- dim table -->
+    <text x="70" y="218" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">dim_customer (Type 2)</text>
+    <rect x="70" y="230" width="650" height="90" rx="8" fill="#FFFFFF" stroke="#C9D3DD"/>
+    <rect x="70" y="230" width="650" height="30" rx="8" fill="#E7ECF1"/>
+    <rect x="70" y="250" width="650" height="10" fill="#E7ECF1"/>
+    <text x="80" y="250" fill="#C9731E">customer_sk</text><text x="190" y="250" fill="#5B6B7F">customer_id</text><text x="300" y="250">city</text><text x="400" y="250">valid_from</text><text x="510" y="250">valid_to</text><text x="620" y="250">is_current</text>
+    <line x1="70" y1="290" x2="720" y2="290" stroke="#E2E8EE"/>
+    <rect x="72" y="262" width="106" height="26" rx="4" fill="#DDF2EA"/>
+    <rect x="72" y="292" width="106" height="26" rx="4" fill="#0E8A6A"/>
+    <text x="80" y="280">1</text><text x="190" y="280">101</text><text x="300" y="280">Chennai</text><text x="400" y="280">2024-01-01</text><text x="510" y="280">2024-02-01</text><text x="620" y="280">false</text>
+    <text x="80" y="310" fill="#FFFFFF">4</text><text x="190" y="310">101</text><text x="300" y="310">Bengaluru</text><text x="400" y="310">2024-02-01</text><text x="510" y="310">9999-12-31</text><text x="620" y="310">true</text>
+  </g>
+  <!-- links -->
+  <g fill="none" stroke-width="2">
+    <path d="M70 105 H44 V275 H66" stroke="#7CC7B0"/>
+    <path d="M70 135 H24 V305 H66" stroke="#0E8A6A"/>
+  </g>
+  <g fill="#0E8A6A"><path d="M66 300 l6 5 -6 5z"/></g>
+  <g fill="#7CC7B0"><path d="M66 270 l6 5 -6 5z"/></g>
+  <g font-family="'Atkinson Hyperlegible Next','Segoe UI',system-ui,sans-serif" font-size="14" fill="#14213D">
+    <text x="496" y="92">Each order keeps the key of the</text>
+    <text x="496" y="112">version that was true on its date:</text>
+    <text x="496" y="138" fill="#5B6B7F" font-size="13">valid_from ≤ order_date &lt; valid_to</text>
+    <text x="70" y="352" font-size="13" fill="#5B6B7F">Join on customer_sk for history as it was. Join on customer_id with is_current for as it is now.</text>
+  </g>
+</svg></div>
+        <table class="tbl mt">
+          <tr><th>Revenue by city</th><th>As it was</th><th>As it is now</th></tr>
+          <tr><td>Chennai</td><td>₹1,200</td><td>₹0</td></tr>
+          <tr><td>Bengaluru</td><td>₹800</td><td>₹2,000</td></tr>
+          <tr><td>Mumbai</td><td>₹12,000</td><td>₹12,000</td></tr>
+          <tr><td>Pune</td><td>₹300</td><td>₹300</td></tr>
+        </table>
+        <p class="small muted mt">Type 2 can answer both questions. Types 0, 1 and 3 can each answer only one.</p>
+      </div>
+      <div>
+        <div class="codebox only-py"><div class="file">Three ways to read a Type 2 table<button class="copy" type="button">Copy</button></div><pre><code class="lang-py"># Today's view: one row per customer
+current = dim.filter("is_current")
+
+# What did customer 101 look like on 20 Jan?
+on_day = dim.filter(
+    "customer_id = 101"
+    " AND valid_from <= DATE'2024-01-20' AND DATE'2024-01-20' < valid_to"
+)
+
+# Stamp each order with the version valid on its date
+fact = lookup_sk(orders, dim, "customer_id", "order_date")
+
+# As it was: join on the surrogate key
+as_was = (fact.join(dim.select("customer_sk", "city"), "customer_sk")
+              .groupBy("city").sum("amount"))
+
+# As it is now: join on the natural key, current rows only
+as_is = (fact.join(current.select("customer_id", "city"), "customer_id")
+             .groupBy("city").sum("amount"))</code></pre></div>
+        <div class="codebox only-sql"><div class="file">sql/07_point_in_time.sql<button class="copy" type="button">Copy</button></div><pre><code class="lang-sql" data-src="sql/07_point_in_time.sql">-- Facts meet Type 2: stamp each order with the customer version valid
+-- on the order date, then compare "as it was" with "as it is now".
+-- Run 03_scd_type2.sql first.
+
+CREATE OR REPLACE TABLE fact_orders USING DELTA AS
+SELECT o.order_id, o.order_date, o.amount, d.customer_sk
+FROM stg_orders o
+LEFT JOIN dim_customer_scd2 d
+  ON  d.customer_id = o.customer_id
+  AND o.order_date &gt;= d.valid_from
+  AND o.order_date &lt;  d.valid_to;
+
+-- As it was: join on the surrogate key. Asha's January order stays in Chennai.
+SELECT d.city, SUM(f.amount) AS revenue
+FROM fact_orders f
+JOIN dim_customer_scd2 d ON d.customer_sk = f.customer_sk
+GROUP BY d.city ORDER BY d.city;
+
+-- As it is now: hop to the current version via the natural key.
+-- All of Asha's orders move to Bengaluru.
+SELECT cur.city, SUM(f.amount) AS revenue
+FROM fact_orders f
+JOIN dim_customer_scd2 v   ON v.customer_sk = f.customer_sk
+JOIN dim_customer_scd2 cur ON cur.customer_id = v.customer_id AND cur.is_current
+GROUP BY cur.city ORDER BY cur.city;
+
+-- What did customer 101 look like on 2024-01-20?
+SELECT * FROM dim_customer_scd2
+WHERE customer_id = 101
+  AND DATE '2024-01-20' &gt;= valid_from AND DATE '2024-01-20' &lt; valid_to;</code></pre></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="watch" hidden>
+    <div class="gotchas">
+      <div class="gotcha"><b>Use half-open windows</b><p><code>valid_from &lt;= d AND d &lt; valid_to</code>. BETWEEN includes both ends, so an order on 1 Feb would match two versions and double count.</p></div>
+      <div class="gotcha"><b>Reruns must be no-ops</b><p>Only open a version when a tracked value differs. Otherwise every rerun adds duplicate versions. Same-day reruns with new data create zero-length versions; decide whether to overwrite instead.</p></div>
+      <div class="gotcha"><b>Several changes in one batch</b><p>A daily snapshot only shows the last value of the day. If you need every intermediate change, load from CDC and use <code>cdc_to_scd2</code>, which orders events with LEAD.</p></div>
+      <div class="gotcha"><b>Facts before their customer</b><p>A late-arriving dimension: the order lands before the customer row. Insert a placeholder "inferred member" version, then fill it in (Type 1) when the real row arrives.</p></div>
+      <div class="gotcha"><b>Pick tracked columns on purpose</b><p>Changes to untracked columns either get ignored or overwritten on every version (a hybrid that leads to Type 6). Hash the tracked columns into a row_hash to compare fast.</p></div>
+      <div class="gotcha"><b>Fast-changing columns explode it</b><p>last_login_at or credit_score as Type 2 adds a row per customer per day. Move them to a mini-dimension (Type 4) or a fact.</p></div>
+      <div class="gotcha"><b>Surrogate keys at scale</b><p>A global <code>row_number</code> runs on one partition. Prefer an IDENTITY column on Databricks, or <code>xxhash64(customer_id, valid_from)</code>, which is deterministic and needs no max lookup.</p></div>
+      <div class="gotcha"><b>Keep the MERGE fast</b><p>Put <code>AND t.is_current</code> in the ON clause and cluster or Z-order by the natural key, so MERGE only scans open versions.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== TYPE 3 ============================== -->
+<section class="panel" id="type3" role="tabpanel" aria-labelledby="tab-type3" data-t="3" hidden>
+  <div class="phead">
+    <span class="numeral" aria-hidden="true">3</span>
+    <div>
+      <h2>Add a column</h2>
+      <p class="rule">Shift the current value into previous_city and write the new one. You get exactly one step of history, on the same row.</p>
+    </div>
+    <div class="meters">
+      <div><b>History kept</b><span class="meter" title="one step back"><i class="on"></i><i class="on"></i><i></i><i></i></span><br>one step back</div>
+      <div><b>Rows per key</b>1</div>
+      <div><b>Adds</b>previous_city, city_changed_on</div>
+    </div>
+  </div>
+  <div class="subtabs" role="tablist" aria-label="Type 3">
+    <button role="tab" data-sub="see">See it</button>
+    <button role="tab" data-sub="build">Build it</button>
+    <button role="tab" data-sub="query">Query it</button>
+    <button role="tab" data-sub="watch">Watch out</button>
+  </div>
+
+  <div class="sub" data-sub="see">
+    <div class="flow tbl-scroll">
+      <div><p class="cap">After 1 Feb <span>Asha moved to Bengaluru</span></p>
+        <table class="tbl"><tr><th>customer_id</th><th>city</th><th>previous_city</th><th>city_changed_on</th><th>segment</th></tr>
+          <tr><td>101</td><td class="chg">Bengaluru</td><td class="chg">Chennai</td><td class="chg">2024-02-01</td><td>Silver</td></tr>
+          <tr><td>102</td><td>Mumbai</td><td class="null">null</td><td class="null">null</td><td class="chg">Platinum</td></tr>
+          <tr><td>103</td><td>Delhi</td><td class="null">null</td><td class="null">null</td><td>Silver</td></tr>
+          <tr class="add"><td>104</td><td>Pune</td><td class="null">null</td><td class="null">null</td><td>Bronze</td></tr></table></div>
+      <span class="arrow" aria-hidden="true">then</span>
+      <div><p class="cap">After 15 Mar <span>Asha moved to Hyderabad</span></p>
+        <table class="tbl"><tr><th>customer_id</th><th>city</th><th>previous_city</th><th>city_changed_on</th></tr>
+          <tr><td>101</td><td class="chg">Hyderabad</td><td class="chg">Bengaluru</td><td class="chg">2024-03-15</td></tr>
+          <tr><td>102</td><td>Mumbai</td><td class="null">null</td><td class="null">null</td></tr>
+          <tr><td>103</td><td>Delhi</td><td class="null">null</td><td class="null">null</td></tr>
+          <tr><td>104</td><td>Pune</td><td class="null">null</td><td class="null">null</td></tr></table></div>
+    </div>
+    <div class="legend"><span>shaded: written by this load</span></div>
+    <div class="cols even mt">
+      <div class="prose">
+        <h3>What happened</h3>
+        <ul>
+          <li>On 1 Feb, Chennai slid into previous_city and Bengaluru took its place.</li>
+          <li>On 15 Mar, Bengaluru slid over and <b>Chennai fell off the end</b>. Type 3 is a window of two, not a history.</li>
+          <li>Ravi's segment is not tracked here, so it was simply overwritten (Type 1).</li>
+        </ul>
+      </div>
+      <div class="prose">
+        <h3>Good fits</h3>
+        <div class="chips"><span class="chip">sales_region during a re-org</span><span class="chip">old vs new product category</span><span class="chip">previous plan tier</span></div>
+        <p class="small muted">Type 3 shines when the business wants to see the world two ways at once for a while: "report this year under both the old and the new territories".</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="build" hidden>
+    <div class="cols">
+      <div class="prose">
+        <div class="only-py">
+          <ol class="steps">
+            <li><b>Left-join the source.</b> A <code>_seen</code> flag tells "source didn't send this key" apart from "source sent NULL".</li>
+            <li><b>Decide if the key moved:</b> seen, and the tracked value differs (null-safe).</li>
+            <li><b>Shift values with <code>when(moved, ...)</code>.</b> New city in, old city to previous_city, load date to city_changed_on. Other columns take the source value (Type 1).</li>
+            <li><b>Add new keys</b> with empty history columns.</li>
+          </ol>
+        </div>
+        <div class="only-sql">
+          <ol class="steps">
+            <li><b>Match on the key.</b></li>
+            <li><b>City changed:</b> shift it. Every right-hand side in SET reads the row as it was before the update, so <code>previous_city = t.city</code> captures the old city regardless of the order of assignments.</li>
+            <li><b>Something else changed:</b> plain Type 1 overwrite.</li>
+            <li><b>New key:</b> insert with NULL history.</li>
+          </ol>
+        </div>
+      </div>
+      <div>
+        <div class="codebox only-py"><div class="file">scd/type3.py<button class="copy" type="button">Copy</button></div><pre><code class="lang-py" data-src="scd/type3.py">from pyspark.sql import DataFrame
+from pyspark.sql import functions as F
+
+
+def start_scd3(src: DataFrame, column: str) -&gt; DataFrame:
+    """First load: no previous value yet."""
+    return src.withColumn(
+        f"previous_{column}", F.lit(None).cast(src.schema[column].dataType)
+    ).withColumn(f"{column}_changed_on", F.lit(None).cast("date"))
+
+
+def apply_scd3(
+    dim: DataFrame, src: DataFrame, key: str, column: str, load_date: str
+) -&gt; DataFrame:
+    prev, changed_on = f"previous_{column}", f"{column}_changed_on"
+    d = dim.alias("d")
+    s = src.withColumn("_seen", F.lit(True)).alias("s")
+    j = d.join(s, key, "left")
+
+    # A key "moved" when the source sent it and the tracked value is different.
+    moved = F.col("s._seen") &amp; ~F.col(f"d.{column}").eqNullSafe(F.col(f"s.{column}"))
+    others = [c for c in src.columns if c not in (key, column)]
+
+    updated = j.select(
+        key,
+        *[
+            F.when(F.col("s._seen"), F.col(f"s.{c}"))
+            .otherwise(F.col(f"d.{c}"))
+            .alias(c)
+            for c in others
+        ],
+        F.when(moved, F.col(f"s.{column}"))
+        .otherwise(F.col(f"d.{column}"))
+        .alias(column),
+        F.when(moved, F.col(f"d.{column}")).otherwise(F.col(f"d.{prev}")).alias(prev),
+        F.when(moved, F.lit(load_date).cast("date"))
+        .otherwise(F.col(f"d.{changed_on}"))
+        .alias(changed_on),
+    )
+
+    new_rows = start_scd3(src.join(dim, key, "left_anti"), column)
+    return updated.select(dim.columns).unionByName(new_rows.select(dim.columns))</code></pre></div>
+        <div class="codebox only-sql"><div class="file">sql/04_scd_type3.sql<button class="copy" type="button">Copy</button></div><pre><code class="lang-sql" data-src="sql/04_scd_type3.sql">-- SCD Type 3: add a column for the previous value. Only one step of history.
+
+CREATE OR REPLACE TABLE dim_customer_scd3 USING DELTA AS
+SELECT customer_id, name, city, segment,
+       CAST(NULL AS STRING) AS previous_city,
+       CAST(NULL AS DATE)   AS city_changed_on
+FROM stg_customer_day1;
+
+MERGE INTO dim_customer_scd3 AS t
+USING stg_customer_day2 AS s
+ON t.customer_id = s.customer_id
+-- every right-hand side reads the row as it was before the update,
+-- so previous_city = t.city captures the old city.
+WHEN MATCHED AND t.city IS DISTINCT FROM s.city THEN
+  UPDATE SET previous_city   = t.city,
+             city            = s.city,
+             city_changed_on = DATE '2024-02-01',
+             name            = s.name,
+             segment         = s.segment
+-- other columns are plain Type 1
+WHEN MATCHED AND (t.name    IS DISTINCT FROM s.name OR
+                  t.segment IS DISTINCT FROM s.segment) THEN
+  UPDATE SET name = s.name, segment = s.segment
+WHEN NOT MATCHED THEN
+  INSERT (customer_id, name, city, segment, previous_city, city_changed_on)
+  VALUES (s.customer_id, s.name, s.city, s.segment, NULL, NULL);
+
+SELECT * FROM dim_customer_scd3 ORDER BY customer_id;</code></pre></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="query" hidden>
+    <div class="cols">
+      <div class="prose">
+        <p class="lede">Both values sit on one row, so "before vs after" needs no self-join and no date logic.</p>
+        <p>But facts are not split by time. Asha's January order is reported under whichever column you group by, for all of her revenue. Type 3 compares two views of the same customer; it does not place each order in the city where it happened. That needs Type 2.</p>
+      </div>
+      <div>
+        <div class="codebox only-py"><div class="file">Old vs new, side by side<button class="copy" type="button">Copy</button></div><pre class="short"><code class="lang-py"># Revenue under the new city and the previous one
+both = (orders.join(dim_customer, "customer_id")
+              .groupBy("previous_city", "city")
+              .sum("amount"))
+
+# Who moved this quarter?
+movers = dim_customer.filter("city_changed_on >= DATE'2024-01-01'")</code></pre></div>
+        <div class="codebox only-sql"><div class="file">Old vs new, side by side<button class="copy" type="button">Copy</button></div><pre class="short"><code class="lang-sql">-- Revenue under the new city and the previous one
+SELECT d.previous_city, d.city, SUM(o.amount) AS revenue
+FROM stg_orders o
+JOIN dim_customer_scd3 d ON d.customer_id = o.customer_id
+GROUP BY d.previous_city, d.city;
+
+-- Who moved this quarter?
+SELECT * FROM dim_customer_scd3
+WHERE city_changed_on >= DATE '2024-01-01';</code></pre></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="watch" hidden>
+    <div class="gotchas">
+      <div class="gotcha"><b>One step only</b><p>The third value pushes the first out. If anyone will ever ask "where was she before that?", use Type 2.</p></div>
+      <div class="gotcha"><b>Schema grows per column</b><p>Each tracked column adds two columns. Tracking five columns means ten extra columns and a schema change for each new one.</p></div>
+      <div class="gotcha"><b>Changes between loads are lost</b><p>If Asha moved twice between two loads, the middle city is never seen. Same limit as any snapshot load.</p></div>
+      <div class="gotcha"><b>Not point-in-time</b><p>Type 3 can't put each order in the city she lived in when she placed it. It only offers "current" or "previous" for all rows.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== CDC ============================== -->
+<section class="panel" id="cdc" role="tabpanel" aria-labelledby="tab-cdc" data-t="cdc" hidden>
+  <div class="phead">
+    <span class="numeral" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 7h14M2 12h18M2 17h10"/><path d="M17 4l3 3-3 3"/></svg></span>
+    <div>
+      <h2>Change data capture</h2>
+      <p class="rule">Instead of comparing snapshots, read every insert, update and delete from the source database's log, in commit order. CDC tells you what changed. The SCD type decides how you store it.</p>
+    </div>
+  </div>
+  <div class="subtabs" role="tablist" aria-label="Change data capture">
+    <button role="tab" data-sub="pipeline">Pipeline</button>
+    <button role="tab" data-sub="capture">Ways to capture</button>
+    <button role="tab" data-sub="event">The event</button>
+    <button role="tab" data-sub="apply">Apply it</button>
+    <button role="tab" data-sub="history">Build history</button>
+    <button role="tab" data-sub="watch">Watch out</button>
+  </div>
+
+  <div class="sub" data-sub="pipeline">
+    <div class="fig" data-svg="assets/cdc-flow.svg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 300" width="1040" height="300" role="img" aria-labelledby="cdc-title cdc-desc">
+  <title id="cdc-title">Change data capture pipeline</title>
+  <desc id="cdc-desc">The source database writes every change to its transaction log. A CDC connector reads the log and publishes change events to a stream or files. The lakehouse lands them raw in bronze, then builds a mirror table and a Type 2 history dimension from them.</desc>
+  <defs>
+    <marker id="cdc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#C9731E"/></marker>
+  </defs>
+  <rect width="1040" height="300" rx="18" fill="#F3F6F8"/>
+  <g fill="none" stroke="#C9731E" stroke-width="2" marker-end="url(#cdc-arrow)">
+    <path d="M166 150 H190"/>
+    <path d="M334 150 H358"/>
+    <path d="M502 150 H526"/>
+    <path d="M670 150 H694"/>
+    <path d="M838 140 C 852 140, 852 86, 872 86"/>
+    <path d="M838 160 C 852 160, 852 214, 872 214"/>
+  </g>
+  <g font-family="'Atkinson Hyperlegible Next','Segoe UI',system-ui,sans-serif" font-size="13" fill="#14213D">
+    <rect x="22" y="96" width="144" height="108" rx="10" fill="#FFFFFF" stroke="#9AA8B6" stroke-width="1.5"/>
+    <text x="36" y="124" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">Source DB</text>
+    <text x="36" y="148">customers table</text>
+    <text x="36" y="168" fill="#5B6B7F">INSERT, UPDATE,</text>
+    <text x="36" y="186" fill="#5B6B7F">DELETE</text>
+
+    <rect x="190" y="96" width="144" height="108" rx="10" fill="#FFFFFF" stroke="#9AA8B6" stroke-width="1.5"/>
+    <text x="204" y="124" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">Transaction log</text>
+    <text x="204" y="148">every commit,</text>
+    <text x="204" y="166">in order (lsn)</text>
+    <text x="204" y="186" fill="#5B6B7F">WAL, binlog, redo</text>
+
+    <rect x="358" y="96" width="144" height="108" rx="10" fill="#FBEBD9" stroke="#C9731E" stroke-width="1.5"/>
+    <text x="372" y="124" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">CDC connector</text>
+    <text x="372" y="148">reads the log,</text>
+    <text x="372" y="166">emits events</text>
+    <text x="372" y="186" fill="#5B6B7F">Debezium, DMS</text>
+
+    <rect x="526" y="96" width="144" height="108" rx="10" fill="#FFFFFF" stroke="#9AA8B6" stroke-width="1.5"/>
+    <text x="540" y="124" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">Stream / files</text>
+    <text x="540" y="148">op, before, after,</text>
+    <text x="540" y="166">ts, lsn</text>
+    <text x="540" y="186" fill="#5B6B7F">Kafka, S3 JSON</text>
+
+    <rect x="694" y="96" width="144" height="108" rx="10" fill="#FFFFFF" stroke="#9AA8B6" stroke-width="1.5"/>
+    <text x="708" y="124" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">Bronze</text>
+    <text x="708" y="148">raw events,</text>
+    <text x="708" y="166">append only</text>
+    <text x="708" y="186" fill="#5B6B7F">replayable</text>
+
+    <rect x="872" y="36" width="148" height="100" rx="10" fill="#E3ECFA" stroke="#2563C9" stroke-width="1.5"/>
+    <text x="886" y="64" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">Silver mirror</text>
+    <text x="886" y="88">latest row per key</text>
+    <text x="886" y="108" fill="#5B6B7F">apply_cdc</text>
+    <text x="886" y="126" fill="#5B6B7F">Type 1 + deletes</text>
+
+    <rect x="872" y="164" width="148" height="100" rx="10" fill="#DDF2EA" stroke="#0E8A6A" stroke-width="1.5"/>
+    <text x="886" y="192" font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif" font-size="16" font-weight="700">Gold history</text>
+    <text x="886" y="216">every version</text>
+    <text x="886" y="236" fill="#5B6B7F">cdc_to_scd2</text>
+    <text x="886" y="254" fill="#5B6B7F">Type 2</text>
+
+    <text x="22" y="48" font-size="14" fill="#5B6B7F">Capture once at the source, then build any SCD type you need downstream.</text>
+    <text x="22" y="262" font-size="13" fill="#5B6B7F">Order by lsn, not by arrival time. Expect duplicates: delivery is usually at-least-once.</text>
+  </g>
+</svg></div>
+    <div class="split2 mt">
+      <div class="prose">
+        <h3>Why not just copy the table every night?</h3>
+        <p>A nightly copy shows you two pictures. You can work out that Asha's city differs, but not that she lived in Bengaluru for six weeks in between, and you can only spot deleted rows by comparing every row. CDC sees each commit as it happens.</p>
+      </div>
+      <div class="prose">
+        <h3>Land raw, build twice</h3>
+        <p>Keep the raw events in bronze, append-only, so you can replay them. From the same events build a <b>mirror</b> (latest row per key, deletes applied) and a <b>history</b> dimension (every version). Different consumers need both.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="capture" hidden>
+    <div class="cols capture">
+      <div class="tbl-scroll">
+        <table class="tbl wide">
+          <tr><th>Method</th><th>How</th><th>Sees deletes</th><th>Sees every change</th><th>Cost to the source</th></tr>
+          <tr><td><b>Snapshot diff</b></td><td>Full copy, full outer join with yesterday's</td><td>yes</td><td>no, only the net result</td><td>high, full read every run</td></tr>
+          <tr><td><b>Timestamp watermark</b></td><td><code>WHERE updated_at &gt; :last_run</code></td><td>no</td><td>no</td><td>low, if updated_at is indexed and always set</td></tr>
+          <tr><td><b>Triggers</b></td><td>Triggers write each change to an audit table</td><td>yes</td><td>yes</td><td>adds work to every write</td></tr>
+          <tr data-t="cdc"><td><b>Log-based</b></td><td>Read the database log (Postgres WAL, MySQL binlog) with Debezium, AWS DMS or Fivetran</td><td>yes</td><td>yes</td><td>very low, the app is untouched</td></tr>
+          <tr><td><b>Delta Change Data Feed</b></td><td>Source is a Delta table: read changes between versions</td><td>yes</td><td>yes, per commit</td><td>a little extra storage</td></tr>
+        </table>
+        <p class="small muted mt">Log-based is the default choice when you can get access to the log. Snapshot diff is the fallback when you can't, and works well for small tables.</p>
+      </div>
+      <div>
+        <div class="codebox only-py"><div class="file">No CDC feed? Diff two snapshots<button class="copy" type="button">Copy</button></div><pre class="short"><code class="lang-py">from scd import snapshot_diff
+
+events = snapshot_diff(yesterday, today, "customer_id")
+# op: c = new key, u = a column differs,
+#     d = key disappeared
+
+# Delta table as the source: read its change feed
+changes = (spark.read.option("readChangeFeed", "true")
+                .option("startingVersion", 5)
+                .table("customers"))</code></pre></div>
+        <div class="codebox only-sql"><div class="file">No CDC feed? Diff two snapshots<button class="copy" type="button">Copy</button></div><pre class="short"><code class="lang-sql">SELECT CASE WHEN o.customer_id IS NULL THEN 'c'
+            WHEN n.customer_id IS NULL THEN 'd'
+            ELSE 'u' END                    AS op,
+       COALESCE(n.customer_id, o.customer_id) AS customer_id,
+       n.name, n.city, n.segment
+FROM stg_customer_day1 o
+FULL OUTER JOIN stg_customer_day2 n ON n.customer_id = o.customer_id
+WHERE o.customer_id IS NULL OR n.customer_id IS NULL
+   OR o.city IS DISTINCT FROM n.city OR o.segment IS DISTINCT FROM n.segment
+   OR o.name IS DISTINCT FROM n.name;
+
+-- Delta table as the source: read its change feed
+-- SELECT * FROM table_changes('customers', 5);</code></pre></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="event" hidden>
+    <div class="cols even">
+      <div>
+        <div class="codebox"><div class="file">One Debezium-style event: Asha moves</div><pre class="short"><code class="lang-json">{
+  "op": "u",
+  "before": {"customer_id": 101, "name": "Asha",
+             "city": "Chennai", "segment": "Silver"},
+  "after":  {"customer_id": 101, "name": "Asha",
+             "city": "Bengaluru", "segment": "Silver"},
+  "source": {"db": "crm", "table": "customers", "lsn": 4},
+  "ts_ms":  1706781600000
+}</code></pre></div>
+        <table class="tbl wide mt">
+          <tr><td><b>op</b></td><td>c create, u update, d delete, r read during the initial snapshot</td></tr>
+          <tr><td><b>before / after</b></td><td>the row on each side of the change. <i>before</i> is null for c, <i>after</i> is null for d</td></tr>
+          <tr><td><b>lsn</b></td><td>position in the database log. Strictly increasing per commit: this is your sort order</td></tr>
+          <tr><td><b>ts_ms</b></td><td>commit time in epoch milliseconds (UTC). It becomes valid_from in history</td></tr>
+        </table>
+      </div>
+      <div>
+        <p class="cap">Flatten it into one row per event</p>
+        <div class="codebox only-py"><div class="file">bronze JSON to flat events<button class="copy" type="button">Copy</button></div><pre class="short"><code class="lang-py">key = F.coalesce("after.customer_id", "before.customer_id")
+events = raw.select(
+    "op",
+    key.alias("customer_id"),
+    "after.name", "after.city", "after.segment",
+    (F.col("ts_ms") / 1000).cast("timestamp").alias("ts"),
+    F.col("source.lsn").alias("lsn"),
+)</code></pre></div>
+        <div class="codebox only-sql"><div class="file">bronze JSON to flat events<button class="copy" type="button">Copy</button></div><pre class="short"><code class="lang-sql">SELECT op,
+       COALESCE(after.customer_id, before.customer_id) AS customer_id,
+       after.name, after.city, after.segment,
+       CAST(ts_ms / 1000 AS TIMESTAMP) AS ts,
+       source.lsn AS lsn
+FROM bronze_customer_events;</code></pre></div>
+        <p class="cap mt">The whole sample feed <span>arrival order, note lsn 8 arrives early</span></p>
+        <div class="tbl-scroll"><table class="tbl">
+          <tr><th>op</th><th>customer_id</th><th>city</th><th>segment</th><th>ts</th><th>lsn</th></tr>
+          <tr><td>c</td><td>101</td><td>Chennai</td><td>Silver</td><td>01-01 09:00</td><td>1</td></tr>
+          <tr><td>c</td><td>102</td><td>Mumbai</td><td>Gold</td><td>01-01 09:05</td><td>2</td></tr>
+          <tr><td>c</td><td>103</td><td>Delhi</td><td>Silver</td><td>01-01 09:10</td><td>3</td></tr>
+          <tr class="add"><td>u</td><td>101</td><td>Hyderabad</td><td>Silver</td><td>03-15 18:30</td><td><b>8</b></td></tr>
+          <tr><td>u</td><td>101</td><td>Bengaluru</td><td>Silver</td><td>02-01 10:00</td><td>4</td></tr>
+          <tr><td>u</td><td>102</td><td>Mumbai</td><td>Platinum</td><td>02-01 11:00</td><td>5</td></tr>
+          <tr><td>c</td><td>104</td><td>Pune</td><td>Bronze</td><td>02-01 12:00</td><td>6</td></tr>
+          <tr><td>d</td><td>103</td><td class="null">null</td><td class="null">null</td><td>02-20 08:00</td><td>7</td></tr>
+        </table></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="apply" hidden>
+    <div class="cols">
+      <div class="prose">
+        <p class="lede">Goal: a table that looks exactly like the source right now.</p>
+        <ol class="steps">
+          <li><b>Last event per key wins.</b> Rank events by lsn, newest first, keep rank 1. Asha's lsn 8 (Hyderabad) beats lsn 4 even though it arrived first.</li>
+          <li><b>Ignore anything older than what you have.</b> The target stores the lsn it last applied. A replayed or duplicated batch carries smaller lsns and changes nothing.</li>
+          <li><b>Delete or upsert.</b> op d removes the row (Meera). Everything else overwrites or inserts.</li>
+        </ol>
+        <table class="tbl">
+          <tr><th>customer_id</th><th>city</th><th>segment</th><th>lsn</th></tr>
+          <tr><td>101</td><td>Hyderabad</td><td>Silver</td><td>8</td></tr>
+          <tr><td>102</td><td>Mumbai</td><td>Platinum</td><td>5</td></tr>
+          <tr><td>104</td><td>Pune</td><td>Bronze</td><td>6</td></tr>
+        </table>
+        <p class="small muted mt">Meera (103) is gone. This mirror is Type 1 plus deletes.</p>
+      </div>
+      <div>
+        <div class="codebox only-py"><div class="file">scd/cdc.py<button class="copy" type="button">Copy</button></div><pre><code class="lang-py" data-src="scd/cdc.py">from functools import reduce
+from operator import or_
+
+from pyspark.sql import DataFrame, Window
+from pyspark.sql import functions as F
+
+HIGH_TS = "9999-12-31 00:00:00"
+
+
+def latest_per_key(events: DataFrame, key: str, order_col: str = "lsn") -&gt; DataFrame:
+    """Keep only the last event per key. Order by the log position, never by arrival."""
+    w = Window.partitionBy(key).orderBy(F.col(order_col).desc())
+    return (
+        events.withColumn("_rn", F.row_number().over(w)).filter("_rn = 1").drop("_rn")
+    )
+
+
+def apply_cdc(
+    target: DataFrame, events: DataFrame, key: str, order_col: str = "lsn"
+) -&gt; DataFrame:
+    """Mirror the source table: upserts overwrite (Type 1), deletes remove the row.
+
+    The target keeps the lsn it last applied, so replaying an old batch is a no-op.
+    """
+    latest = latest_per_key(events, key, order_col)
+    have = target.select(key, F.col(order_col).alias("_have"))
+    fresh = (
+        latest.join(have, key, "left")
+        .filter(F.col("_have").isNull() | (F.col(order_col) &gt; F.col("_have")))
+        .drop("_have")
+    )
+    untouched = target.join(fresh, key, "left_anti")
+    upserts = fresh.filter("op != 'd'").select(target.columns)
+    return untouched.unionByName(upserts)
+
+
+def snapshot_diff(old: DataFrame, new: DataFrame, key: str) -&gt; DataFrame:
+    """No CDC feed? Diff yesterday's full snapshot with today's to get c/u/d events."""
+    cols = [c for c in new.columns if c != key]
+    o = old.withColumn("_in_old", F.lit(True)).alias("o")
+    n = new.withColumn("_in_new", F.lit(True)).alias("n")
+    differs = reduce(or_, [~F.col(f"o.{c}").eqNullSafe(F.col(f"n.{c}")) for c in cols])
+    op = (
+        F.when(F.col("o._in_old").isNull(), "c")
+        .when(F.col("n._in_new").isNull(), "d")
+        .when(differs, "u")
+    )
+    return (
+        o.join(n, key, "full_outer")
+        .select(op.alias("op"), key, *[F.col(f"n.{c}").alias(c) for c in cols])
+        .filter("op IS NOT NULL")
+    )
+
+
+def cdc_to_scd2(
+    events: DataFrame, key: str, order_col: str = "lsn", sk_col: str = "customer_sk"
+) -&gt; DataFrame:
+    """Rebuild full Type 2 history from the event log.
+
+    Each event opens a version; the next event for the same key closes it.
+    A delete closes the last version and opens nothing.
+    """
+    w = Window.partitionBy(key).orderBy(order_col)
+    open_end = F.lit(HIGH_TS).cast("timestamp")
+    return (
+        events.withColumn("valid_to", F.lead("ts").over(w))
+        .filter("op != 'd'")
+        .withColumnRenamed("ts", "valid_from")
+        .withColumn("is_current", F.col("valid_to").isNull())
+        .withColumn("valid_to", F.coalesce("valid_to", open_end))
+        .withColumn(sk_col, F.xxhash64(key, "valid_from"))
+        .drop("op", order_col)
+    )</code></pre></div>
+        <div class="codebox only-sql"><div class="file">sql/05_cdc_apply.sql<button class="copy" type="button">Copy</button></div><pre><code class="lang-sql" data-src="sql/05_cdc_apply.sql">-- CDC, part 1: apply a change feed to keep an exact mirror of the source table.
+-- Upserts overwrite (Type 1), deletes remove the row,
+-- stale or replayed events are ignored.
+
+CREATE OR REPLACE TABLE customer_mirror (
+  customer_id INT, name STRING, city STRING, segment STRING,
+  lsn BIGINT  -- the last log position applied to this row
+) USING DELTA;
+
+-- 1. A batch can hold many events per key. Keep only the last one, by log position.
+CREATE OR REPLACE TEMP VIEW cdc_latest AS
+SELECT op, customer_id, name, city, segment, lsn
+FROM (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY lsn DESC) AS rn
+  FROM cdc_customer_events
+) WHERE rn = 1;
+
+-- 2. One MERGE handles insert, update and delete.
+MERGE INTO customer_mirror AS t
+USING cdc_latest AS s
+ON t.customer_id = s.customer_id
+WHEN MATCHED AND s.lsn &gt; t.lsn AND s.op = 'd' THEN DELETE
+WHEN MATCHED AND s.lsn &gt; t.lsn THEN
+  UPDATE SET name = s.name, city = s.city, segment = s.segment, lsn = s.lsn
+WHEN NOT MATCHED AND s.op != 'd' THEN
+  INSERT (customer_id, name, city, segment, lsn)
+  VALUES (s.customer_id, s.name, s.city, s.segment, s.lsn);
+
+SELECT * FROM customer_mirror ORDER BY customer_id;</code></pre></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="history" hidden>
+    <div class="cols even">
+      <div class="prose">
+        <p class="lede">Every event opens a version. The next event for the same key closes it.</p>
+        <p>Sort each customer's events by lsn and look one step ahead with <code>LEAD(ts)</code>. That next timestamp is this version's valid_to. No next event means the version is still open (is_current). A delete closes the last version and opens nothing.</p>
+        <div class="tbl-scroll"><table class="tbl">
+          <tr><th>id</th><th>city</th><th>valid_from</th><th>valid_to</th></tr>
+          <tr class="old"><td>101</td><td>Chennai</td><td>01-01 09:00</td><td>02-01 10:00</td></tr>
+          <tr class="old"><td>101</td><td>Bengaluru</td><td>02-01 10:00</td><td>03-15 18:30</td></tr>
+          <tr class="add"><td>101</td><td>Hyderabad</td><td>03-15 18:30</td><td>9999-12-31</td></tr>
+          <tr class="old"><td>102</td><td>Mumbai (Gold)</td><td>01-01 09:05</td><td>02-01 11:00</td></tr>
+          <tr class="add"><td>102</td><td>Mumbai (Platinum)</td><td>02-01 11:00</td><td>9999-12-31</td></tr>
+          <tr class="old"><td>103</td><td>Delhi</td><td>01-01 09:10</td><td class="chg">02-20 08:00</td></tr>
+          <tr class="add"><td>104</td><td>Pune</td><td>02-01 12:00</td><td>9999-12-31</td></tr>
+        </table></div>
+        <p class="small muted mt">Asha gets all three cities, including Bengaluru, which a monthly snapshot would have seen only once. Meera's version is closed at her delete time.</p>
+      </div>
+      <div>
+        <div class="codebox only-py"><div class="file">cdc_to_scd2 in scd/cdc.py<button class="copy" type="button">Copy</button></div><pre class="short"><code class="lang-py">def cdc_to_scd2(events, key, order_col="lsn", sk_col="customer_sk"):
+    """Each event opens a version; the next one for its key closes it."""
+    w = Window.partitionBy(key).orderBy(order_col)
+    open_end = F.lit(HIGH_TS).cast("timestamp")
+    return (
+        events.withColumn("valid_to", F.lead("ts").over(w))
+        .filter("op != 'd'")
+        .withColumnRenamed("ts", "valid_from")
+        .withColumn("is_current", F.col("valid_to").isNull())
+        .withColumn("valid_to", F.coalesce("valid_to", open_end))
+        .withColumn(sk_col, F.xxhash64(key, "valid_from"))
+        .drop("op", order_col)
+    )</code></pre></div>
+        <div class="codebox only-sql"><div class="file">sql/06_cdc_to_scd2.sql<button class="copy" type="button">Copy</button></div><pre><code class="lang-sql" data-src="sql/06_cdc_to_scd2.sql">-- CDC, part 2: rebuild full Type 2 history straight from the change log.
+-- Each event opens a version, the next event for the same key closes it,
+-- and a delete closes the last version without opening a new one.
+
+CREATE OR REPLACE TABLE dim_customer_history USING DELTA AS
+SELECT xxhash64(customer_id, ts)                             AS customer_sk,
+       customer_id, name, city, segment,
+       ts                                                    AS valid_from,
+       COALESCE(next_ts, TIMESTAMP '9999-12-31 00:00:00')    AS valid_to,
+       next_ts IS NULL                                       AS is_current
+FROM (
+  SELECT *, LEAD(ts) OVER (PARTITION BY customer_id ORDER BY lsn) AS next_ts
+  FROM cdc_customer_events
+)
+WHERE op != 'd';
+
+SELECT customer_id, city, segment, valid_from, valid_to, is_current
+FROM dim_customer_history ORDER BY customer_id, valid_from;
+
+-- Your source is already a Delta table? Turn on its Change Data Feed and read changes
+-- (_change_type = insert / update_preimage / update_postimage / delete):
+--   ALTER TABLE customers SET TBLPROPERTIES (delta.enableChangeDataFeed = true)
+--   SELECT * FROM table_changes('customers', 5)   -- every change since table version 5</code></pre></div>
+        <p class="small muted mt">This rebuilds history from the full log, which is the simplest correct approach and handles late events for free. For huge tables, rebuild only the keys present in today's batch and MERGE them in.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="watch" hidden>
+    <div class="gotchas">
+      <div class="gotcha"><b>Order by lsn, not arrival or ts</b><p>Kafka partitions, retries and parallel readers reorder events. Two commits can share a timestamp. The log position is the only total order.</p></div>
+      <div class="gotcha"><b>Expect duplicates</b><p>Most pipelines are at-least-once. Make every apply idempotent: dedupe by (key, lsn) and skip events older than the target's stored lsn.</p></div>
+      <div class="gotcha"><b>Deletes and tombstones</b><p>Hard-deleting a row also deletes the evidence that it was deleted, so a replayed old create can resurrect it. Prefer a soft delete (is_deleted, deleted_at) in the mirror.</p></div>
+      <div class="gotcha"><b>Snapshot, then stream</b><p>Connectors start with a full read (op r) and then switch to the log at a recorded position. Missing that handoff means gaps or double counting.</p></div>
+      <div class="gotcha"><b>Keep per-key order in the stream</b><p>Partition the Kafka topic by primary key so all events for one customer stay in one ordered partition.</p></div>
+      <div class="gotcha"><b>Not every update is a change you track</b><p>An update to last_login_at still emits an event. For Type 2, drop events where the tracked columns didn't change, or you get identical consecutive versions.</p></div>
+      <div class="gotcha"><b>Schema changes</b><p>A new column in the source shows up in events before your table has it. Plan for schema evolution (Delta <code>mergeSchema</code>) or alerting.</p></div>
+      <div class="gotcha"><b>Time zones</b><p>ts_ms is UTC. Convert once, at the edge, and keep valid_from/valid_to in one zone.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== CHOOSE ============================== -->
+<section class="panel" id="choose" role="tabpanel" aria-labelledby="tab-choose" hidden>
+  <div class="phead">
+    <div>
+      <h2>Pick a type</h2>
+      <p class="rule">Decide per column, by asking what question the business will ask about the old value.</p>
+    </div>
+  </div>
+  <div class="subtabs" role="tablist" aria-label="Pick a type">
+    <button role="tab" data-sub="compare">Compare</button>
+    <button role="tab" data-sub="decide">Decide</button>
+    <button role="tab" data-sub="beyond">Types 4 to 7</button>
+    <button role="tab" data-sub="quiz">Test yourself</button>
+  </div>
+
+  <div class="sub" data-sub="compare">
+    <div class="tbl-scroll">
+    <table class="tbl wide">
+      <tr><th></th><th data-t="0" style="color:var(--c)">0 Keep the original</th><th data-t="1" style="color:var(--c)">1 Overwrite</th><th data-t="2" style="color:var(--c)">2 Add a row</th><th data-t="3" style="color:var(--c)">3 Add a column</th></tr>
+      <tr><td><b>Old value</b></td><td>the first value is all there is</td><td>lost</td><td>every version, with dates</td><td>one previous value</td></tr>
+      <tr><td><b>Rows per key</b></td><td>1</td><td>1</td><td>one per version</td><td>1</td></tr>
+      <tr><td><b>Extra columns</b></td><td>none</td><td>none</td><td>surrogate key, valid_from, valid_to, is_current</td><td>previous_x, x_changed_on per tracked column</td></tr>
+      <tr><td><b>Load logic</b></td><td>anti-join and append</td><td>MERGE update + insert</td><td>compare, close, open: MERGE with staged rows</td><td>MERGE with shifted values</td></tr>
+      <tr><td><b>Storage growth</b></td><td>new keys only</td><td>new keys only</td><td>every change adds a row</td><td>new keys only</td></tr>
+      <tr><td><b>Asha's January order lands in</b></td><td>Chennai, forever</td><td>wherever she lives today</td><td>Chennai, where it happened</td><td>wherever she lives today, with the previous city alongside</td></tr>
+      <tr><td><b>Report reruns</b></td><td>stable</td><td>change after every load</td><td>stable "as it was", plus "as it is" on demand</td><td>change after every load</td></tr>
+      <tr><td><b>Typical columns</b></td><td>date_of_birth, signup_channel</td><td>email, phone, corrections</td><td>city, segment, region, price tier</td><td>territory during a re-org</td></tr>
+    </table>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="decide" hidden>
+    <div class="cols wide-left">
+      <div class="fig" data-svg="assets/decision.svg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 360" width="760" height="360" role="img" aria-labelledby="dec-title dec-desc">
+  <title id="dec-title">Which SCD type should a column use?</title>
+  <desc id="dec-desc">If you never need the old value and the value can never legitimately change, use Type 0. If you never need the old value but it can change, use Type 1. If you need the full history, use Type 2. If you only need the value before, side by side, use Type 3.</desc>
+  <rect width="760" height="360" rx="18" fill="#F3F6F8"/>
+  <g fill="none" stroke="#9AA8B6" stroke-width="1.5">
+    <path d="M330 84 L190 140"/>
+    <path d="M430 84 L570 140"/>
+    <path d="M140 200 L100 268"/>
+    <path d="M230 200 L260 268"/>
+    <path d="M530 200 L500 268"/>
+    <path d="M620 200 L660 268"/>
+  </g>
+  <g font-family="'Atkinson Hyperlegible Next','Segoe UI',system-ui,sans-serif" font-size="14" fill="#14213D" text-anchor="middle">
+    <rect x="200" y="24" width="360" height="60" rx="30" fill="#14213D"/>
+    <text x="380" y="51" fill="#FFFFFF" font-size="15">Will anyone ever ask for</text>
+    <text x="380" y="70" fill="#FFFFFF" font-size="15">the old value?</text>
+
+    <rect x="40" y="140" width="290" height="60" rx="12" fill="#FFFFFF" stroke="#9AA8B6"/>
+    <text x="185" y="166">Can the value legitimately</text>
+    <text x="185" y="185">change after it is set?</text>
+
+    <rect x="430" y="140" width="290" height="60" rx="12" fill="#FFFFFF" stroke="#9AA8B6"/>
+    <text x="575" y="166">Every past value, or just</text>
+    <text x="575" y="185">the one before, side by side?</text>
+
+    <text x="236" y="106" fill="#5B6B7F" font-size="13">no</text>
+    <text x="524" y="106" fill="#5B6B7F" font-size="13">yes</text>
+    <text x="104" y="238" fill="#5B6B7F" font-size="13">no</text>
+    <text x="262" y="238" fill="#5B6B7F" font-size="13">yes</text>
+    <text x="494" y="238" fill="#5B6B7F" font-size="13">every</text>
+    <text x="668" y="238" fill="#5B6B7F" font-size="13">one</text>
+
+    <g font-family="'Bricolage Grotesque','Avenir Next',system-ui,sans-serif">
+      <rect x="30" y="268" width="140" height="64" rx="10" fill="#E7ECF1" stroke="#64748B" stroke-width="1.5"/>
+      <text x="100" y="296" font-size="22" font-weight="700" fill="#64748B">Type 0</text>
+      <text x="100" y="319" font-size="13" font-family="'Atkinson Hyperlegible Next',system-ui,sans-serif">keep original</text>
+
+      <rect x="190" y="268" width="140" height="64" rx="10" fill="#E3ECFA" stroke="#2563C9" stroke-width="1.5"/>
+      <text x="260" y="296" font-size="22" font-weight="700" fill="#2563C9">Type 1</text>
+      <text x="260" y="319" font-size="13" font-family="'Atkinson Hyperlegible Next',system-ui,sans-serif">overwrite</text>
+
+      <rect x="430" y="268" width="140" height="64" rx="10" fill="#DDF2EA" stroke="#0E8A6A" stroke-width="1.5"/>
+      <text x="500" y="296" font-size="22" font-weight="700" fill="#0E8A6A">Type 2</text>
+      <text x="500" y="319" font-size="13" font-family="'Atkinson Hyperlegible Next',system-ui,sans-serif">add a row</text>
+
+      <rect x="590" y="268" width="140" height="64" rx="10" fill="#EFE4F8" stroke="#8B46C1" stroke-width="1.5"/>
+      <text x="660" y="296" font-size="22" font-weight="700" fill="#8B46C1">Type 3</text>
+      <text x="660" y="319" font-size="13" font-family="'Atkinson Hyperlegible Next',system-ui,sans-serif">add a column</text>
+    </g>
+  </g>
+</svg></div>
+      <div class="prose">
+        <h3>Two more questions</h3>
+        <ul>
+          <li><b>Is it a correction or a change?</b> Fixing a typo is Type 1 even on a Type 2 column. The world didn't change, your data was wrong.</li>
+          <li><b>How often does it change?</b> Daily changes on millions of rows make Type 2 huge. Split those columns into a mini-dimension (Type 4) or treat them as facts.</li>
+        </ul>
+        <div class="note" data-t="2">When unsure, choose Type 2. You can always derive Type 1 (current rows) and Type 3 (LAG over versions) from Type 2 history. You can never rebuild history that Type 1 overwrote.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="beyond" hidden>
+    <div class="split2">
+      <div class="prose">
+        <h3>Type 4: history or mini-dimension</h3>
+        <p>Move fast-changing attributes out of the main dimension. Either keep a separate history table next to a Type 1 current table, or put banded attributes (age band, credit band) in a small mini-dimension whose key goes on the fact.</p>
+        <h3>Type 5: Type 4 plus a Type 1 outrigger</h3>
+        <p>The main dimension also carries the <i>current</i> mini-dimension key, overwritten in place, so you can see today's profile without touching facts.</p>
+      </div>
+      <div class="prose">
+        <h3>Type 6: 1 + 2 + 3 together</h3>
+        <p>A Type 2 table where every version also has a <code>current_city</code> column, overwritten on all versions on each change. One join gives both "as it was" (city) and "as it is" (current_city).</p>
+        <div class="tbl-scroll"><table class="tbl">
+          <tr><th>sk</th><th>customer_id</th><th>city</th><th>current_city</th><th>is_current</th></tr>
+          <tr><td class="sk">1</td><td>101</td><td>Chennai</td><td data-t="1" class="chg">Bengaluru</td><td>false</td></tr>
+          <tr><td class="sk">4</td><td>101</td><td>Bengaluru</td><td data-t="1" class="chg">Bengaluru</td><td>true</td></tr>
+        </table></div>
+        <h3 class="mt" style="margin-top:22px">Type 7: dual keys on the fact</h3>
+        <p>The fact stores both customer_sk (the version) and customer_id (the durable key). Join on sk for history, or on id to a current-rows view for today.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" data-sub="quiz" hidden>
+    <div class="split2">
+      <div>
+        <details class="q"><summary>Why does Type 2 need a surrogate key, when Type 1 doesn't?</summary><p>Type 2 stores several rows for one customer_id, so the natural key no longer identifies a row. Facts must point at one specific version.</p></details>
+        <details class="q"><summary>A product's category was mistyped for three months. Category is a Type 2 column. What do you do?</summary><p>Correct it as Type 1 on every affected version. It is a data fix, not a real change, so it should not create a new version.</p></details>
+        <details class="q"><summary>Why is valid_to exclusive?</summary><p>So the closing date of one version equals the opening date of the next. With <code>&gt;= from AND &lt; to</code> each date matches exactly one version. BETWEEN would match two on the boundary day.</p></details>
+        <details class="q"><summary>Your MERGE fails with "multiple source rows matched". Why?</summary><p>The batch has more than one row for the same key. Deduplicate first, keeping the latest by lsn or timestamp.</p></details>
+      </div>
+      <div>
+        <details class="q"><summary>CDC events arrive out of order. Which column do you trust?</summary><p>The log sequence number (lsn, or the connector's position). Arrival time and even commit timestamps can tie or reorder.</p></details>
+        <details class="q"><summary>Your Type 2 table grows by 10 million rows a day. What happened?</summary><p>A fast-changing column, such as last_login_at, is tracked. Stop tracking it, or move it to a mini-dimension (Type 4) or a fact.</p></details>
+        <details class="q"><summary>How do you get Type 1 and Type 3 views from a Type 2 table?</summary><p>Type 1: <code>WHERE is_current</code>. Type 3: <code>LAG(city) OVER (PARTITION BY customer_id ORDER BY valid_from)</code> on the current row.</p></details>
+        <details class="q"><summary>The order arrives before the customer row. What does the fact point at?</summary><p>An inferred member: insert a placeholder version for the customer_id with unknown attributes, point the fact at it, and fill it in as Type 1 when the real row lands.</p></details>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<script>
+(() => {
+  const body = document.body;
+
+  /* ---------- code language toggle ---------- */
+  const segButtons = document.querySelectorAll('.seg button');
+  function setCode(lang) {
+    body.dataset.code = lang;
+    segButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.code === lang)));
+    try { localStorage.setItem('scd-code', lang); } catch (e) {}
+  }
+  segButtons.forEach(b => b.addEventListener('click', () => setCode(b.dataset.code)));
+  try { const saved = localStorage.getItem('scd-code'); if (saved) setCode(saved); } catch (e) {}
+  const asked = new URLSearchParams(location.search).get('code');
+  if (asked === 'py' || asked === 'sql') setCode(asked);
+
+  /* ---------- tabs and sub-tabs, synced with the URL hash ---------- */
+  const tabs = [...document.querySelectorAll('.rail .tab')];
+  const panels = [...document.querySelectorAll('main > .panel')];
+
+  function showSub(panel, name) {
+    const buttons = [...panel.querySelectorAll('.subtabs [role="tab"]')];
+    if (!buttons.length) return null;
+    if (!buttons.some(b => b.dataset.sub === name)) name = buttons[0].dataset.sub;
+    buttons.forEach(b => {
+      const on = b.dataset.sub === name;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    panel.querySelectorAll(':scope > .sub').forEach(s => { s.hidden = s.dataset.sub !== name; });
+    return name;
+  }
+
+  function show(id, sub, push) {
+    if (!panels.some(p => p.id === id)) id = 'start';
+    tabs.forEach(t => {
+      const on = t.dataset.tab === id;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+    });
+    let chosen = null;
+    panels.forEach(p => {
+      p.hidden = p.id !== id;
+      if (p.id === id) chosen = showSub(p, sub);
+    });
+    document.getElementById('main').scrollTop = 0;
+    const hash = '#' + id + (chosen ? '/' + chosen : '');
+    if (push && location.hash !== hash) history.replaceState(null, '', hash);
+  }
+
+  tabs.forEach(t => t.addEventListener('click', () => show(t.dataset.tab, null, true)));
+  document.querySelectorAll('.subtabs [role="tab"]').forEach(b => b.addEventListener('click', () => {
+    const panel = b.closest('.panel');
+    show(panel.id, b.dataset.sub, true);
+  }));
+
+  function arrows(list, horizontal) {
+    list.forEach((el, i) => el.addEventListener('keydown', e => {
+      const next = horizontal ? 'ArrowRight' : 'ArrowDown';
+      const prev = horizontal ? 'ArrowLeft' : 'ArrowUp';
+      let j = null;
+      if (e.key === next) j = (i + 1) % list.length;
+      if (e.key === prev) j = (i - 1 + list.length) % list.length;
+      if (e.key === 'Home') j = 0;
+      if (e.key === 'End') j = list.length - 1;
+      if (j === null) return;
+      e.preventDefault();
+      list[j].click();
+      list[j].focus();
+    }));
+  }
+  arrows(tabs, false);
+  document.querySelectorAll('.subtabs').forEach(s => arrows([...s.querySelectorAll('[role="tab"]')], true));
+
+  function fromHash() {
+    const [id, sub] = location.hash.replace('#', '').split('/');
+    show(id || 'start', sub, false);
+  }
+  window.addEventListener('hashchange', fromHash);
+  fromHash();
+
+  /* ---------- syntax highlighting (tiny, Python / SQL / JSON) ---------- */
+  const KW = {
+    py: new Set('def return from import as if else elif for in not and or is None True False lambda with class try except'.split(' ')),
+    sql: new Set(('select from where join left right full outer inner on and or not as merge into using when matched then update set insert values delete create replace table temp view with union all over partition by order is distinct null true false case else end group having row_number lead lag max sum coalesce cast date timestamp delta desc asc nulls last first between bigint int string boolean alter tblproperties').split(' ')),
+  };
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  function highlight(src, lang) {
+    const re = lang === 'py'
+      ? /(#.*$)|("""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)/gm
+      : lang === 'sql'
+      ? /(--.*$)|('(?:''|[^'])*')|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)/gm
+      : /()("(?:\\.|[^"\\])*")|(\b\d+\b)|()/gm;
+    let out = '', last = 0, m;
+    while ((m = re.exec(src))) {
+      if (m[0] === '') { re.lastIndex++; continue; }
+      out += esc(src.slice(last, m.index));
+      const t = m[0];
+      if (m[1]) out += '<span class="com">' + esc(t) + '</span>';
+      else if (m[2]) {
+        const isKey = lang === 'json' && /^\s*:/.test(src.slice(re.lastIndex));
+        out += '<span class="' + (isKey ? 'kw' : 'str') + '">' + esc(t) + '</span>';
+      }
+      else if (m[3]) out += '<span class="num">' + t + '</span>';
+      else if (m[4]) {
+        const word = lang === 'sql' ? t.toLowerCase() : t;
+        if (KW[lang] && KW[lang].has(word)) out += '<span class="kw">' + t + '</span>';
+        else if (/^\s*\(/.test(src.slice(re.lastIndex))) out += '<span class="fn">' + t + '</span>';
+        else out += esc(t);
+      }
+      last = re.lastIndex;
+    }
+    return out + esc(src.slice(last));
+  }
+  document.querySelectorAll('pre code[class^="lang-"]').forEach(c => {
+    c.innerHTML = highlight(c.textContent, c.className.replace('lang-', ''));
+  });
+
+  /* ---------- copy buttons ---------- */
+  document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
+    const code = b.closest('.codebox').querySelector('code').textContent;
+    try { await navigator.clipboard.writeText(code); b.textContent = 'Copied'; }
+    catch (e) { b.textContent = 'Select and copy'; }
+    setTimeout(() => { b.textContent = 'Copy'; }, 1600);
+  }));
+
+  /* ---------- the lab ---------- */
+  const CITY = ['Chennai', 'Bengaluru', 'Hyderabad'];
+  const MOVED = ['2024-01-01', '2024-02-01', '2024-03-15'];
+  const SK = [1, 4, 7];
+  const ORDERS = [{ amt: 1200, step: 0 }, { amt: 800, step: 1 }];
+  const rupees = n => '₹' + n.toLocaleString('en-IN');
+
+  const TYPES = [
+    { t: '0', name: 'Keep the original', hint: 'never changes',
+      cols: ['customer_id', 'city'],
+      rows: s => [[101, 'Chennai']],
+      place: (o, s) => 'Chennai',
+      verdict: s => s === 0 ? ['Correct, for now.', false] : ['Still says Chennai. Wrong for every order since 1 Feb.', true] },
+    { t: '1', name: 'Overwrite', hint: 'latest value only',
+      cols: ['customer_id', 'city'],
+      rows: s => [[101, CITY[s]]],
+      place: (o, s) => CITY[s],
+      verdict: s => s === 0 ? ['Correct, for now.', false] : [`All of Asha's revenue moved to ${CITY[s]}, January's too.`, true] },
+    { t: '2', name: 'Add a row', hint: 'full history',
+      cols: ['sk', 'city', 'valid_from', 'valid_to'],
+      rows: s => CITY.slice(0, s + 1).map((c, i) => [SK[i], c, MOVED[i], i < s ? MOVED[i + 1] : '9999-12-31']),
+      place: (o, s) => CITY[o.step],
+      verdict: s => s === 0 ? ['Correct. One version so far.', false] : ['Each order stays in the city where it happened.', false] },
+    { t: '3', name: 'Add a column', hint: 'one step back',
+      cols: ['customer_id', 'city', 'previous_city'],
+      rows: s => [[101, CITY[s], s ? CITY[s - 1] : null]],
+      place: (o, s) => CITY[s],
+      verdict: s => s === 0 ? ['Correct, for now.', false]
+        : s === 1 ? ['Knows she came from Chennai, but January still counts in Bengaluru.', true]
+        : ['Knows she came from Bengaluru. Chennai is forgotten.', true] },
+  ];
+
+  const lanes = document.getElementById('lanes');
+  let prev = null;
+
+  function renderLab(step) {
+    document.querySelectorAll('.stepper button').forEach(b => {
+      const n = +b.dataset.step;
+      b.setAttribute('aria-pressed', String(n === step));
+      b.classList.toggle('past', n < step);
+    });
+    const snapshot = {};
+    lanes.innerHTML = TYPES.map(T => {
+      const rows = T.rows(step);
+      const head = T.cols.map(c => `<th>${c}</th>`).join('');
+      const body = rows.map((r, i) => {
+        const last = T.t === '2' && i === rows.length - 1;
+        const cls = T.t === '2' ? (last ? ' class="add"' : ' class="old"') : '';
+        return `<tr${cls}>` + r.map((v, j) => {
+          const key = `${T.t}-${i}-${j}`;
+          snapshot[key] = v;
+          const changed = prev && prev[key] !== v ? ' flash' : '';
+          if (v === null) return `<td class="null${changed}">null</td>`;
+          return `<td class="${j === 0 && T.t === '2' ? 'sk' : ''}${changed}">${v}</td>`;
+        }).join('') + '</tr>';
+      }).join('');
+      const totals = {};
+      ORDERS.filter(o => o.step <= step).forEach(o => {
+        const c = T.place(o, step);
+        totals[c] = (totals[c] || 0) + o.amt;
+      });
+      const entries = Object.entries(totals);
+      const rev = entries.length
+        ? entries.map(([c, v]) => `<div class="r"><span>${c}</span><span class="rb" style="width:${Math.round(v / 2000 * 100)}%"></span><span class="amt">${rupees(v)}</span></div>`).join('')
+        : '<span class="none">no orders yet</span>';
+      const [text, bad] = T.verdict(step);
+      return `<div class="lane" data-t="${T.t}">
+        <div class="who"><span class="g" aria-hidden="true">${T.t}</span><div><b>${T.name}</b><span>${T.hint}</span></div></div>
+        <div class="tbl-scroll"><table class="tbl"><tr>${head}</tr>${body}</table></div>
+        <div class="rev"><div class="hdr">Asha's revenue counted in</div>${rev}</div>
+        <div class="verdict${bad ? ' bad' : ''}">${text}</div>
+      </div>`;
+    }).join('');
+    prev = snapshot;
+  }
+  document.querySelectorAll('.stepper button').forEach(b => b.addEventListener('click', () => renderLab(+b.dataset.step)));
+  renderLab(1);
+})();
+</script>
+</body>
+</html>
