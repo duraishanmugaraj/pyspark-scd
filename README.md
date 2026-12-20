@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/index.html"><b>Open the visual guide</b></a> ·
+  <a href="https://duraishanmugaraj.github.io/pyspark-scd/"><b>Open the visual guide</b></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#the-four-types">The four types</a> ·
   <a href="#cdc">CDC</a> ·
@@ -218,9 +218,9 @@ docs/build.py        copies the real code and SVGs into index.html
 
 ## The visual guide
 
-[`docs/index.html`](docs/index.html) is a single file with tabs instead of a long scroll: the story with a month-by-month stepper, facts and dimensions, one panel per type (see it, build it, query it, watch out), a CDC section and a quiz. A switch in the top bar shows every snippet in PySpark or SQL.
+[The visual guide](https://duraishanmugaraj.github.io/pyspark-scd/) ([`docs/index.html`](docs/index.html)) is a single file with tabs instead of a long scroll: the story with a month-by-month stepper, facts and dimensions, one panel per type (see it, build it, query it, watch out), a CDC section and a quiz. A switch in the top bar shows every snippet in PySpark or SQL.
 
-GitHub shows the HTML source, not the page. Download it and open it locally, or publish it with GitHub Pages (Settings → Pages → deploy from branch, folder `/docs`).
+It is live at **https://duraishanmugaraj.github.io/pyspark-scd/** (GitHub Pages, served from `main` / `docs`). You can also open the file locally; it needs no server.
 
 The code on the page is copied from the real files. After editing anything in `scd/`, `sql/` or `assets/`, run:
 
