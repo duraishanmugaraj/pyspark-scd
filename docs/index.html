@@ -34,6 +34,7 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0; background: var(--paper); color: var(--ink);
   font: 15px/1.55 var(--text);
@@ -56,7 +57,9 @@ button { font: inherit; color: inherit; }
 .seg button { border: 0; background: none; padding: 5px 14px; border-radius: 999px; cursor: pointer; font-size: 14px; color: var(--muted); }
 .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .seg-label { font-size: 13px; color: var(--muted); }
-.gh { font-size: 14px; color: var(--muted); text-decoration: none; border-bottom: 1px solid var(--line); }
+.gh { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); text-decoration: none; }
+.gh svg { width: 18px; height: 18px; }
+.gh span { border-bottom: 1px solid var(--line); }
 .gh:hover { color: var(--ink); }
 
 /* rail */
@@ -215,26 +218,61 @@ details.q p { margin: 6px 0 0; }
   .meters { display: none; }
 }
 @media (max-width: 860px) {
+  /* one column; only the topic rail and the sub-tabs stick, the header scrolls away */
   body { display: block; height: auto; }
-  .bar { position: sticky; top: 0; z-index: 2; flex-wrap: wrap; padding: 8px 14px; gap: 8px 14px; }
+  .bar { flex-wrap: nowrap; padding: 8px 14px; gap: 10px; min-height: 52px; }
   .brand-sub, .seg-label { display: none; }
-  .rail { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px; position: sticky; top: 52px; background: var(--paper); z-index: 2; }
+  .seg button { padding: 7px 14px; }
+  .rail {
+    flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line);
+    padding: 8px; position: sticky; top: 0; background: var(--paper); z-index: 3;
+    scrollbar-width: none; scroll-padding-inline: 8px;
+  }
+  .rail::-webkit-scrollbar, .subtabs::-webkit-scrollbar { display: none; }
   .rail .group { display: none; }
-  .tab { grid-template-columns: auto auto; white-space: nowrap; width: auto; }
+  .tab { grid-template-columns: auto auto; white-space: nowrap; width: auto; min-height: 40px; flex: none; }
+  .tab .g { font-size: 22px; }
+  .tab .g svg { width: 20px; height: 20px; }
   .tab .h { display: none; }
   main { overflow: visible; }
-  .panel { padding: 18px 16px 40px; }
-  .cols, .cols.even, .cols.wide-left, .cols.capture, .gotchas, .split2, .lab-top { grid-template-columns: minmax(0, 1fr); }
-  .numeral { font-size: 64px; }
-  .phead h2 { font-size: 24px; }
-  .lab-top h1 { font-size: 30px; }
-  .stepper button { width: 33%; }
-  .lane { grid-template-columns: minmax(0, 1fr); }
+  .panel { padding: 16px 16px 40px; scroll-margin-top: var(--rail-h, 57px); }
+  .phead { gap: 14px; align-items: flex-start; margin-bottom: 10px; }
+  .numeral { font-size: 52px; }
+  .numeral svg { width: 44px; height: 44px; }
+  .phead h2 { font-size: 23px; }
+  .phead .rule { font-size: 15.5px; }
+  .subtabs {
+    position: sticky; top: var(--rail-h, 57px); z-index: 2; background: var(--paper);
+    margin: 0 -16px 16px; padding: 0 8px; scrollbar-width: none;
+  }
+  .subtabs button { padding: 11px 10px 10px; font-size: 15px; }
+  .cols, .cols.even, .cols.wide-left, .cols.capture, .gotchas, .split2, .lab-top { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .lab-top h1 { font-size: 28px; }
+  .stepper button { width: 33%; padding-right: 8px; }
+  .lane { grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; }
   .lane .rev, .lane .verdict { grid-column: auto; }
-  .panel { scroll-margin-top: 110px; }
   .flow > .arrow { display: none; }
-  .tbl-scroll { overflow-x: auto; }
-  pre, .fig svg { max-height: none; }
+  /* wide data tables scroll on their own instead of pushing the page sideways */
+  .tbl:not(.wide) { display: block; width: fit-content; max-width: 100%; overflow-x: auto; }
+  .tbl td, .tbl th { padding-left: 8px; padding-right: 8px; }
+  pre { max-height: none; font-size: 12px; padding: 10px 12px; }
+  .copy { padding: 6px 14px; font-size: 13px; }
+  /* diagrams keep readable text (about 10px) and pan sideways */
+  .fig { overflow-x: auto; margin: 0 -16px; padding: 0 16px; }
+  .fig svg, .fig.tight svg { max-height: none; min-width: 580px; }
+  .fig[data-svg$="cdc-flow.svg"] svg { min-width: 790px; }
+  .fig[data-svg$="cdc-flow.svg"]::before { content: "Swipe sideways to see the whole diagram"; display: block; position: sticky; left: 0; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+}
+@media (max-width: 640px) {
+  .fig::before { content: "Swipe sideways to see the whole diagram"; display: block; position: sticky; left: 0; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+}
+@media (max-width: 420px) {
+  .gh span { display: none; }
+  .brand { font-size: 19px; }
+}
+@media (max-width: 860px) and (max-height: 500px) {
+  /* phones in landscape: not enough height for two sticky bars */
+  .subtabs { position: static; margin-left: 0; margin-right: 0; padding: 0; }
 }
 </style>
 </head>
@@ -249,7 +287,7 @@ details.q p { margin: 6px 0 0; }
     <button type="button" data-code="py" aria-pressed="true">PySpark</button>
     <button type="button" data-code="sql" aria-pressed="false">SQL</button>
   </div>
-  <a class="gh" href="https://github.com/duraishanmugaraj/pyspark-scd">GitHub repo</a>
+  <a class="gh" href="https://github.com/duraishanmugaraj/pyspark-scd" aria-label="GitHub repo"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub repo</span></a>
 </header>
 
 <nav class="rail" role="tablist" aria-label="Topics" aria-orientation="vertical">
@@ -294,7 +332,7 @@ details.q p { margin: 6px 0 0; }
     </div>
   </div>
   <div class="lanes" id="lanes" aria-live="polite"></div>
-  <p class="lab-foot">A dimension describes who did something. When that description changes, each SCD type makes a different promise about the old value. Pick a type on the left to see it built in PySpark and SQL.</p>
+  <p class="lab-foot">A dimension describes who did something. When that description changes, each SCD type makes a different promise about the old value. Pick a type from the menu to see it built in PySpark and SQL.</p>
 </section>
 
 <!-- ============================== MODEL ============================== -->
@@ -429,7 +467,7 @@ details.q p { margin: 6px 0 0; }
         <p>Everything you would put after "by" in a question: revenue <i>by city</i>, orders <i>by segment</i>, returns <i>by category</i>. Make attributes readable text ("Platinum", not "P"), and flatten hierarchies into columns (city, state, country) so a report needs one join, not three.</p>
         <h3>Each column picks its own SCD type</h3>
         <p>SCD is decided per column, not per table. A typical customer dimension mixes them:</p>
-        <table class="tbl">
+        <table class="tbl wide">
           <tr><th>Column</th><th>Type</th><th>Why</th></tr>
           <tr data-t="0"><td>date_of_birth</td><td><b style="color:var(--c)">0</b></td><td>a fact about the person that should never move</td></tr>
           <tr data-t="1"><td>email, phone</td><td><b style="color:var(--c)">1</b></td><td>only today's value is useful</td></tr>
@@ -1794,7 +1832,7 @@ FROM dim_customer_history ORDER BY customer_id, valid_from;
 
   <div class="sub" data-sub="decide" hidden>
     <div class="cols wide-left">
-      <div class="fig" data-svg="assets/decision.svg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 360" width="760" height="360" role="img" aria-labelledby="dec-title dec-desc">
+      <div class="fig" data-svg="assets/decision.svg" data-center><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 360" width="760" height="360" role="img" aria-labelledby="dec-title dec-desc">
   <title id="dec-title">Which SCD type should a column use?</title>
   <desc id="dec-desc">If you never need the old value and the value can never legitimately change, use Type 0. If you never need the old value but it can change, use Type 1. If you need the full history, use Type 2. If you only need the value before, side by side, use Type 3.</desc>
   <rect width="760" height="360" rx="18" fill="#F3F6F8"/>
@@ -1931,19 +1969,46 @@ FROM dim_customer_history ORDER BY customer_id, valid_from;
     return name;
   }
 
-  function show(id, sub, push) {
+  const mobile = matchMedia('(max-width: 860px)');
+  const rail = document.querySelector('.rail');
+  function railHeight() { document.documentElement.style.setProperty('--rail-h', rail.offsetHeight + 'px'); }
+  railHeight();
+  addEventListener('resize', railHeight);
+  // #start, #cdc etc. are also element ids; stop the browser jumping past the header on first load
+  addEventListener('load', () => { if (mobile.matches && scrollY < 120) scrollTo(0, 0); });
+
+  // scroll a horizontal tab strip so the selected tab is fully visible, without moving the page
+  function reveal(strip, el) {
+    if (!strip || !el || strip.scrollWidth <= strip.clientWidth) return;
+    const left = el.offsetLeft - strip.offsetLeft, pad = 24;
+    if (left < strip.scrollLeft + pad) strip.scrollLeft = left - pad;
+    else if (left + el.offsetWidth > strip.scrollLeft + strip.clientWidth - pad) strip.scrollLeft = left + el.offsetWidth - strip.clientWidth + pad;
+  }
+
+  function show(id, sub, push, from) {
     if (!panels.some(p => p.id === id)) id = 'start';
     tabs.forEach(t => {
       const on = t.dataset.tab === id;
       t.setAttribute('aria-selected', String(on));
       t.tabIndex = on ? 0 : -1;
     });
-    let chosen = null;
+    let chosen = null, panel = null;
     panels.forEach(p => {
       p.hidden = p.id !== id;
-      if (p.id === id) chosen = showSub(p, sub);
+      if (p.id === id) { panel = p; chosen = showSub(p, sub); }
     });
     document.getElementById('main').scrollTop = 0;
+    reveal(rail, tabs.find(t => t.dataset.tab === id));
+    const strip = panel.querySelector('.subtabs');
+    if (strip) reveal(strip, strip.querySelector('[aria-selected="true"]'));
+    // a tree diagram that pans sideways should open on its root, in the middle
+    panel.querySelectorAll('.fig[data-center]').forEach(f => { f.scrollLeft = (f.scrollWidth - f.clientWidth) / 2; });
+    if (mobile.matches && push) {
+      // on phones the window scrolls: a new topic starts at the top, a new sub-tab at its own top.
+      // The sticky sub-tab bar reports its stuck position, so measure from the heading above it.
+      const top = from === 'sub' ? strip.previousElementSibling.getBoundingClientRect().bottom + scrollY - rail.offsetHeight : 0;
+      if (scrollY > top) scrollTo(0, top);
+    }
     const hash = '#' + id + (chosen ? '/' + chosen : '');
     if (push && location.hash !== hash) history.replaceState(null, '', hash);
   }
@@ -1951,7 +2016,7 @@ FROM dim_customer_history ORDER BY customer_id, valid_from;
   tabs.forEach(t => t.addEventListener('click', () => show(t.dataset.tab, null, true)));
   document.querySelectorAll('.subtabs [role="tab"]').forEach(b => b.addEventListener('click', () => {
     const panel = b.closest('.panel');
-    show(panel.id, b.dataset.sub, true);
+    show(panel.id, b.dataset.sub, true, 'sub');
   }));
 
   function arrows(list, horizontal) {

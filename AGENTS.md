@@ -51,8 +51,13 @@ If Java isn't on the PATH, set `JAVA_HOME`. `get_spark` sets `PYSPARK_PYTHON` to
 - The PySpark/SQL switch sets `body[data-code]`. Elements with `.only-py` / `.only-sql` show for one language. `?code=sql` forces it from the URL.
 - `<code data-src="path">` and `<div data-svg="path">` blocks are filled by `build.py`. Don't edit inside them by hand.
 - Color means SCD type and nothing else: t0 `#64748B`, t1 `#2563C9`, t2 `#0E8A6A`, t3 `#8B46C1`, CDC `#C9731E`.
-- Design goal: no long scrolls. A sub-tab should fit a 1440×900 screen. Below 860px the left rail becomes a horizontal strip.
-- Check layout with headless Chrome. Its viewport can't go below 500px, so test mobile inside a 375px iframe.
+- Design goal: no long scrolls. A sub-tab should fit a 1440×900 screen.
+- Below 860px (phones, portrait tablets) the page scrolls as a whole:
+  - The left rail becomes a horizontal strip that sticks to the top, and the sub-tab bar sticks under it. In landscape, only the rail sticks.
+  - Data tables and diagrams pan sideways inside their own box. The page itself must never scroll sideways.
+  - Diagrams keep a minimum width so their text stays about 10px. Add `data-center` to a fig that should open centered, like the decision tree.
+  - Tables with sentences in them need the `wide` class so their text wraps.
+- Check mobile layout at 360, 390 and 768px with Playwright and device emulation (`is_mobile=True`, using the installed Chrome). Confirm `document.documentElement.scrollWidth` equals the viewport width on every `#panel/sub`.
 
 ## Don'ts
 
